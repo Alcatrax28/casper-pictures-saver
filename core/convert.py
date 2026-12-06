@@ -95,19 +95,28 @@ def plan(files, mode):
 def convert(plan_, mode, keep=True, remove=Path.unlink, progress=_noop, cancelled=_noop):
     """
     Retourne (convertis, [(source, message d'erreur)], annulé).
-    progress reçoit une progression globale en ‰ (total = nb fichiers × 1000),
-    pour que la barre avance aussi pendant une longue vidéo.
+    progress reçoit une progression globale pondérée par la taille des fichiers
+    (une vidéo de 2 Go pèse plus qu'une photo), qui avance aussi pendant une vidéo.
     """
     codec = MODES[mode][3]
     ok, failures = 0, []
     n = len(plan_)
-    for i, (src, dst) in enumerate(plan_):
+    sizes = []
+    for src, _ in plan_:
+        try:
+            sizes.append(max(1, src.stat().st_size))
+        except OSError:
+            sizes.append(1)
+    total, done = sum(sizes), 0
+    for i, ((src, dst), size) in enumerate(zip(plan_, sizes)):
         if cancelled():
             return ok, failures, True
 
-        def step(permille, _i=i, _src=src):
+        def step(permille, _i=i, _src=src, _done=done, _size=size):
             label = f"Conversion {_i + 1}/{n}" + (f" — {permille // 10} %" if codec.startswith('vid') else "")
-            progress(label, _i * 1000 + permille, n * 1000, _src.name)
+            progress(label, _done + _size * permille // 1000, total, _src.name)
+
+        done += size
 
         step(0)
         try:
@@ -117,7 +126,7 @@ def convert(plan_, mode, keep=True, remove=Path.unlink, progress=_noop, cancelle
                 _convert_image(src, dst, codec)
             else:
                 _convert_video(src, dst, codec, step, cancelled)
-            shutil.copystat(src, dst)   # date de modification (repli du tri F3)
+            shutil.copystat(src, dst)   # date de modification (repli du tri F5)
         except Exception as e:
             dst.unlink(missing_ok=True)   # pas de fichier à moitié écrit
             if cancelled():

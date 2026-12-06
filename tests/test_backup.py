@@ -77,6 +77,17 @@ class BackupTest(unittest.TestCase):
         self.assertEqual((s['copied'], s['skipped']), (0, 3))
         self.assertEqual(self.names(), ["IMG_1.jpg", "IMG_2.jpg", "VID_1.mp4"])   # aucun _1
 
+    def test_progress_counts_bytes(self):
+        seen = []
+        bk.transfer(self.src, self.dest, set(), EXTS,
+                    progress=lambda label, i, total, name: seen.append((i, total, name)))
+        steps = [(i, t, n) for i, t, n in seen if t]
+        self.assertTrue(all(t == 7014 for _, t, _ in steps))           # 7 + 7 + 7000 octets
+        self.assertEqual([i for i, _, _ in steps], sorted(i for i, _, _ in steps))
+        self.assertEqual(steps[-1][0], 7014)
+        before_video = max(i for i, _, n in steps if n != "VID_1.mp4")
+        self.assertLess(before_video, 20)            # les 2 photos ne font pas 2/3 de la barre
+
     def test_same_name_different_content_kept(self):
         (self.dest / "IMG_1.jpg").write_bytes(b"autre photo")
         bk.transfer(self.src, self.dest, set(), {'.jpg'})
@@ -89,7 +100,7 @@ class BackupTest(unittest.TestCase):
         (self.lib / "nouveau.jpg").write_bytes(b"x")
         calls = []
         real = bk.file_signature
-        with mock.patch.object(bk, 'file_signature', side_effect=lambda p: calls.append(p) or real(p)):
+        with mock.patch.object(bk, 'file_signature', side_effect=lambda p, *a: calls.append(p) or real(p, *a)):
             self.assertEqual(len(bk.index(self.lib, EXTS)), 2)
         self.assertEqual([p.name for p in calls], ["nouveau.jpg"])    # seul le nouveau est haché
 

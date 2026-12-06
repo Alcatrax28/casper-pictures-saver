@@ -78,6 +78,13 @@ def _target(dst_dir, src):
     return dst
 
 
+def _size(path):
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
 def transfer(items, dest_photos, dest_videos, move, src_root,
              progress=_noop, cancelled=_noop):
     """
@@ -89,11 +96,14 @@ def transfer(items, dest_photos, dest_videos, move, src_root,
     stats = {'done': 0, 'identical': 0, 'no_date': 0, 'by_year': {},
              'errors': [], 'cancelled': False}
     verb = "Déplacement" if move else "Copie"
-    for i, (src, year, _) in enumerate(items):
+    sizes = [_size(src) for src, _, _ in items]
+    total, done = sum(sizes), 0   # progression en octets : les vidéos pèsent leur poids
+    for (src, year, _), size in zip(items, sizes):
         if cancelled():
             stats['cancelled'] = True
             break
-        progress(f"{verb} en cours…", i, len(items), src.name)
+        progress(f"{verb} en cours…", done, total, src.name)
+        done += size
         dst = None   # remis à zéro à chaque fichier : jamais la destination du précédent
         try:
             if year is None:

@@ -1,4 +1,4 @@
-"""F6 — Changelog : core/changelog.py rendu en HTML."""
+"""Changelog (menu Aide) : core/changelog.py rendu en HTML."""
 
 from html import escape
 

@@ -1,4 +1,4 @@
-"""Changelog (F6) et bannière de mise à jour (F9), sans réseau."""
+"""Changelog (menu Aide) et bannière de mise à jour (F9), sans réseau."""
 
 import os
 import unittest

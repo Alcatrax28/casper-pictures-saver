@@ -22,7 +22,6 @@ MEDIA_TYPES = [("Photos et vidéos", PHOTO_EXT | VIDEO_EXT),
                ("Photos uniquement", PHOTO_EXT),
                ("Vidéos uniquement", VIDEO_EXT)]
 
-_HASH_CHUNK = 64 * 1024
 _COPY_CHUNK = 1024 * 1024      # gros blocs : limite les allers-retours SFTP
 CACHE_FILE = '.f1_index_cache.json'
 PART_SUFFIX = '.casper-part'
@@ -47,16 +46,18 @@ def find_source(roots):
 
 # ─── Index de ce qui est déjà sauvegardé ─────────────────────────────────────
 
-def file_signature(path):
+def file_signature(path, on_chunk=_noop):
     """
     (taille, md5 du contenu complet) ou None. Hash complet : les conteneurs
     vidéo ont des en-têtes quasi identiques, un hash partiel donnait de faux doublons.
+    on_chunk(n) est appelé après chaque bloc de n octets lus.
     """
     try:
         h = hashlib.md5(usedforsecurity=False)
         with open(path, 'rb') as f:
-            while chunk := f.read(_HASH_CHUNK):
+            while chunk := f.read(_COPY_CHUNK):
                 h.update(chunk)
+                on_chunk(len(chunk))
         return path.stat().st_size, h.hexdigest()
     except OSError:
         return None
@@ -101,12 +102,21 @@ def index(folder, exts, progress=_noop, cancelled=_noop):
             new[rel] = c
             sigs.add((c['size'], c['md5']))
         else:
-            to_hash.append((rel, mtime, p))
-    for i, (rel, mtime, p) in enumerate(to_hash):
+            to_hash.append((rel, size, mtime, p))
+    # Progression en octets : une vidéo de 2 Go pèse autant que mille photos.
+    total, done = sum(t[1] for t in to_hash), 0
+    label = f"Indexation de « {folder.name} »…"
+    for rel, size, mtime, p in to_hash:
         if cancelled():
             break
-        progress(f"Indexation de « {folder.name} »…", i, len(to_hash), p.name)
-        if sig := file_signature(p):
+        progress(label, done, total, p.name)
+
+        def on_chunk(n, _name=p.name):
+            nonlocal done
+            done += n
+            progress(label, done, total, _name)
+
+        if sig := file_signature(p, on_chunk):
             sigs.add(sig)
             new[rel] = {'size': sig[0], 'mtime': mtime, 'md5': sig[1]}
     if files:
@@ -116,7 +126,7 @@ def index(folder, exts, progress=_noop, cancelled=_noop):
 
 # ─── Transfert ───────────────────────────────────────────────────────────────
 
-def _copy_hashing(src, tmp, cancelled):
+def _copy_hashing(src, tmp, cancelled, on_chunk=_noop):
     """Copie en calculant le MD5 au passage : la source (SFTP) n'est lue qu'une fois."""
     h, size = hashlib.md5(usedforsecurity=False), 0
     with open(src, 'rb') as fi, open(tmp, 'wb') as fo:
@@ -126,6 +136,7 @@ def _copy_hashing(src, tmp, cancelled):
             h.update(chunk)
             fo.write(chunk)
             size += len(chunk)
+            on_chunk(len(chunk))
     try:
         shutil.copystat(src, tmp)
     except OSError:
@@ -155,17 +166,31 @@ def transfer(src, dest, existing, exts, mount=None, progress=_noop, cancelled=_n
         leftover.unlink(missing_ok=True)
     progress("Liste des fichiers du téléphone…", 0, 0, str(src))
     # Fichiers cachés exclus : .trashed-… / .pending-… = corbeille / écritures en cours Android
-    rel_files = sorted(p.relative_to(src) for p in src.rglob('*')
-                       if not p.name.startswith('.') and p.suffix.lower() in exts and p.is_file())
-    for i, rel in enumerate(rel_files):
+    rel_files = []
+    for p in sorted(src.rglob('*')):
+        if not p.name.startswith('.') and p.suffix.lower() in exts and p.is_file():
+            try:
+                rel_files.append((p.relative_to(src), p.stat().st_size))
+            except OSError:
+                rel_files.append((p.relative_to(src), 0))   # l'erreur sortira à la copie
+    # Progression en octets : les vidéos ne ralentissent plus la barre.
+    total, done = sum(s for _, s in rel_files), 0
+    for rel, size in rel_files:
         if cancelled():
             stats['cancelled'] = True
             break
-        progress("Transfert en cours…", i, len(rel_files), rel.name)
+        progress("Transfert en cours…", done, total, rel.name)
         for attempt in range(2):
             tmp = dest / f".{rel.name}{PART_SUFFIX}"
+            got = 0
+
+            def on_chunk(n, _name=rel.name):
+                nonlocal got
+                got += n
+                progress("Transfert en cours…", done + got, total, _name)
+
             try:
-                sig = _copy_hashing(src / rel, tmp, cancelled)
+                sig = _copy_hashing(src / rel, tmp, cancelled, on_chunk)
                 if sig in existing:
                     tmp.unlink()
                     stats['skipped'] += 1
@@ -181,7 +206,7 @@ def transfer(src, dest, existing, exts, mount=None, progress=_noop, cancelled=_n
                     break
                 if attempt == 0 and mount is not None and not mount.is_alive():
                     progress("Connexion perdue — attente du téléphone (5 min max)…",
-                             i, len(rel_files), rel.name)
+                             done, total, rel.name)
                     old_mp = mount.mount_point
                     if mount.remount(should_abort=cancelled):
                         if mount.mount_point != old_mp and src.is_relative_to(old_mp):
@@ -190,6 +215,7 @@ def transfer(src, dest, existing, exts, mount=None, progress=_noop, cancelled=_n
                     stats['conn_lost'] = True
                 stats['errors'].append((rel.name, e.strerror or str(e)))
                 break
+        done += size
         if stats['cancelled'] or stats['conn_lost']:
             break
     return stats

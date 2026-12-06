@@ -18,7 +18,8 @@ _CAT = [
 
 class Worker(QThread):
     """Exécute fn(progress=…, cancelled=…) hors du thread graphique."""
-    progressed = Signal(str, int, int, str)
+    # object et non int : un total en octets dépasse vite 2^31 (entier Qt 32 bits)
+    progressed = Signal(str, object, object, str)
     succeeded = Signal(object)
     failed = Signal(str)
 
@@ -101,9 +102,13 @@ class ProgressPanel(QWidget):
         worker.start()
 
     def _on_progress(self, label, i, total, name):
+        """i : élément en cours (0…total-1) ou octets déjà traités ; total = 0 → indéterminé."""
         self.label.setText(label)
-        self.bar.setRange(0, total)
-        self.bar.setValue(i + 1)
+        if total:
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(min(1000, (i + 1) * 1000 // total))
+        else:
+            self.bar.setRange(0, 0)
         self.file.setText(name)
 
     def _on_cancel(self):

@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from PIL import Image
@@ -40,6 +41,43 @@ class DuplicatesTest(unittest.TestCase):
         self.assertEqual(keeper.name, 'a.jpg')                # nom le plus court
         keeper, _ = dup.keep_oldest(exact['files'])
         self.assertEqual(keeper.name, 'a_copie.jpg')
+
+    def test_same_start_different_end_not_exact(self):
+        big = os.urandom(3 * dup.CHUNK)
+        (self.d / 'v1.mp4').write_bytes(big)
+        (self.d / 'v2.mp4').write_bytes(big)
+        (self.d / 'v3.mp4').write_bytes(big[:-1] + b'!')      # même taille, même début
+        seen = []
+        groups = dup.find_duplicates(dup.scan(self.d),
+                                     progress=lambda label, i, total, name: seen.append((i, total)))
+        exact = [sorted(f.name for f in g['files']) for g in groups if g['kind'] == 'exact']
+        self.assertIn(['v1.mp4', 'v2.mp4'], exact)
+        self.assertNotIn('v3.mp4', str(exact))
+        full = [(i, t) for i, t in seen if t == 9 * dup.CHUNK]   # passe complète, en octets
+        self.assertEqual(full[-1], (9 * dup.CHUNK, 9 * dup.CHUNK))
+
+    def test_bucketed_grouping_matches_brute_force(self):
+        import random
+        rnd = random.Random(1)
+        base = [rnd.getrandbits(64) for _ in range(40)]
+        hashes = base + [h ^ (1 << rnd.randrange(64)) ^ (1 << rnd.randrange(64)) for h in base]
+        files = [Path(f'{i}.jpg') for i in range(len(hashes))]
+        lookup = dict(zip(files, hashes))
+        with unittest.mock.patch.object(dup, '_phash', lambda p, *a: lookup[p]):
+            got = dup.phash_groups(files)
+        # référence : comparaison de toutes les paires, même ordre glouton
+        used, want = set(), []
+        for i, f in enumerate(files):
+            if f in used:
+                continue
+            used.add(f)
+            g = [f] + [o for o in files[i + 1:] if o not in used
+                       and (lookup[f] ^ lookup[o]).bit_count() <= dup.PHASH_THRESH]
+            used.update(g)
+            if len(g) > 1:
+                want.append(g)
+        self.assertEqual([g['files'] for g in got], want)
+        self.assertGreaterEqual(len(want), 40)
 
     def test_symlink_never_proposed(self):
         (self.d / 'fav').mkdir()

@@ -1,4 +1,4 @@
-"""F3 — Tri de photos et vidéos par année (interface graphique)."""
+"""F5 — Tri de photos et vidéos par année (interface graphique)."""
 
 from pathlib import Path
 

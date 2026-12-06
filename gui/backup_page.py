@@ -1,4 +1,4 @@
-"""F1 — Sauvegarde Android via KDE Connect (interface graphique)."""
+"""F1 — Téléchargement depuis Android via KDE Connect (interface graphique)."""
 
 from html import escape
 from pathlib import Path

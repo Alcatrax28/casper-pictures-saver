@@ -1,4 +1,4 @@
-"""F5 — Conversion d'images et de vidéos (interface graphique)."""
+"""F3 — Conversion d'images et de vidéos (interface graphique)."""
 
 from pathlib import Path
 

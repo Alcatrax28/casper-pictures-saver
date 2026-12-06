@@ -4,22 +4,21 @@ Application de bureau (Qt / PySide6) pour sauvegarder, trier et gérer ses photo
 
 ## Fonctionnalités
 
-Chaque module est une page de la fenêtre, accessible à la souris ou par sa touche.
+Chaque module est une page de la fenêtre, accessible à la souris ou par sa touche. L'historique des versions est dans le menu **Aide → Changelog**.
 
 | Touche | Module | Description |
 |--------|--------|-------------|
-| F1 | Sauvegarde Android | Transfert sans fil depuis un téléphone via KDE Connect |
-| F2 | Détection de doublons | Doublons exacts (MD5) et images similaires (pHash), revue avant suppression |
-| F3 | Tri par date | Classement des photos/vidéos par année, destinations séparées |
-| F4 | Renommage en lot | 9 modes, aperçu en direct, annulation |
-| F5 | Conversion | Images (JPG/PNG/WebP) et vidéos (MP4/WebM), métadonnées conservées |
-| F6 | Changelog | Historique des versions |
+| F1 | Télécharger | Transfert sans fil depuis un téléphone Android via KDE Connect |
+| F2 | Doublons | Doublons exacts et images similaires (pHash), revue avant suppression |
+| F3 | Convertir | Images (JPG/PNG/WebP) et vidéos (MP4/WebM), métadonnées conservées |
+| F4 | Renommer | 9 modes, aperçu en direct, annulation |
+| F5 | Trier | Classement des photos/vidéos par année, destinations séparées |
 
-Partout : choix des dossiers par les fenêtres natives du bureau, listes à cases à cocher, opérations longues en tâche de fond avec barre de progression, chat animé et bouton **Annuler** (le fichier en cours est abandonné proprement, rien de partiel n'est laissé).
+Partout : choix des dossiers par les fenêtres natives du bureau (en français), listes à cases à cocher, opérations longues en tâche de fond avec barre de progression (calculée sur les octets traités : une vidéo de 2 Go pèse son poids), chat animé et bouton **Annuler** (le fichier en cours est abandonné proprement, rien de partiel n'est laissé).
 
 **Mise à jour** : au lancement, la dernière [release GitHub](https://github.com/Alcatrax28/casper-pictures-saver/releases) est vérifiée en tâche de fond (résultat mis en cache 24 h, silencieux hors ligne). Si une version plus récente existe, une bannière s'affiche ; **Installer** (ou **F9**) télécharge le binaire et vérifie son empreinte SHA-256, ou fait un `git pull` si le programme tourne depuis les sources, puis redémarre. En cas d'échec, la version en place reste intacte.
 
-### F1 — Sauvegarde Android via KDE Connect
+### F1 — Téléchargement depuis Android (KDE Connect)
 
 - Liste des téléphones joignables, montage SFTP (D-Bus / qdbus6), dossier `DCIM/Camera` trouvé automatiquement
 - Choix : photos, vidéos, ou les deux
@@ -29,20 +28,21 @@ Partout : choix des dossiers par les fenêtres natives du bureau, listes à case
 
 ### F2 — Détection de doublons
 
-- **Passe 1** : MD5 exact (images + vidéos), pré-cochés
-- **Passe 2** : empreinte perceptuelle pHash (images, distance de Hamming ≤ 4), jamais pré-cochés
+- **Passe 1** : doublons exacts (images + vidéos), pré-cochés. Rapide : seuls les fichiers de même taille sont comparés, d'abord sur leurs 64 premiers Ko, et seuls ceux qui restent identiques sont lus en entier (MD5)
+- **Passe 2** : empreinte perceptuelle pHash (images, distance de Hamming ≤ 4), jamais pré-cochés ; décodage réduit et parallèle
 - Sélection rapide : recommandée (plus grand / nom le plus court / plus ancien), garder le plus ancien, garder le plus récent
 - Aperçu de l'image, double-clic pour ouvrir
 - Suppression vers la **corbeille** par défaut ; alerte si tous les fichiers d'un groupe sont cochés
 - Les liens symboliques sont ignorés
 
-### F3 — Tri par date
+### F3 — Conversion
 
-- Date lue dans l'EXIF, le nom du fichier (`IMG_`, `VID_`, `PXL_`, `Screenshot_`, `AAAAMMJJ`…), les métadonnées vidéo, sinon la date de modification (signalée en orange)
-- Aperçu triable : année, origine de la date, destination
-- Destinations séparées photos / vidéos, sous-dossiers `<destination>/<année>/`
-- Copie (la source n'est jamais modifiée) ou déplacement (fichiers sans date → `Erreur_tri/`)
-- Un fichier déjà présent à l'identique est ignoré : relancer un tri ne crée pas de copies `_1`
+**Images** (Pillow) : JPG, PNG, GIF, BMP, WebP, HEIC/HEIF, TIFF → JPG (qualité 95), PNG (sans perte), WebP (qualité 90).
+**Vidéos** (ffmpeg) : MP4, MOV, AVI, MKV, 3GP, M4V, WMV, FLV, WebM → MP4 H.264, MP4 H.265, WebM VP9.
+
+- EXIF, profil couleur et date de modification conservés
+- Progression à l'intérieur de chaque vidéo ; Annuler interrompt ffmpeg immédiatement
+- Originaux conservés par défaut, sinon mis à la corbeille (jamais si la conversion a échoué)
 
 ### F4 — Renommage en lot
 
@@ -53,14 +53,13 @@ Partout : choix des dossiers par les fenêtres natives du bureau, listes à case
 - Jamais d'écrasement ; noms invalides refusés
 - Journal d'annulation par dossier (« Annuler le dernier renommage »)
 
-### F5 — Conversion
+### F5 — Tri par date
 
-**Images** (Pillow) : JPG, PNG, GIF, BMP, WebP, HEIC/HEIF, TIFF → JPG (qualité 95), PNG (sans perte), WebP (qualité 90).
-**Vidéos** (ffmpeg) : MP4, MOV, AVI, MKV, 3GP, M4V, WMV, FLV, WebM → MP4 H.264, MP4 H.265, WebM VP9.
-
-- EXIF, profil couleur et date de modification conservés
-- Progression à l'intérieur de chaque vidéo ; Annuler interrompt ffmpeg immédiatement
-- Originaux conservés par défaut, sinon mis à la corbeille (jamais si la conversion a échoué)
+- Date lue dans l'EXIF, le nom du fichier (`IMG_`, `VID_`, `PXL_`, `Screenshot_`, `AAAAMMJJ`…), les métadonnées vidéo, sinon la date de modification (signalée en orange)
+- Aperçu triable : année, origine de la date, destination
+- Destinations séparées photos / vidéos, sous-dossiers `<destination>/<année>/`
+- Copie (la source n'est jamais modifiée) ou déplacement (fichiers sans date → `Erreur_tri/`)
+- Un fichier déjà présent à l'identique est ignoré : relancer un tri ne crée pas de copies `_1`
 
 ## Installation
 
@@ -83,6 +82,8 @@ venv/bin/pip install -r requirements.txt
 ./run.sh
 ```
 
+Si une mise à jour apporte une nouvelle dépendance (c'est le cas de PySide6 en venant de la v1.6.0), elle est installée automatiquement depuis `requirements.txt` au lancement suivant.
+
 ### Compiler soi-même
 
 ```bash
@@ -101,7 +102,7 @@ venv/bin/python -m unittest discover tests
 
 - Linux ; KDE Plasma 6 recommandé (F1, fenêtres de dialogue natives)
 - `kdeconnect-cli` et `qdbus6` installés, KDE Connect apparié sur le téléphone Android (F1)
-- [ffmpeg](https://ffmpeg.org/) pour la conversion vidéo (F5) et la date des vidéos (F3) — `sudo pacman -S ffmpeg` ou `sudo apt install ffmpeg`
+- [ffmpeg](https://ffmpeg.org/) pour la conversion vidéo (F3) et la date des vidéos (F5) — `sudo pacman -S ffmpeg` ou `sudo apt install ffmpeg`
 - Depuis les sources : Python 3 récent (testé avec 3.14) et les paquets de `requirements.txt` (PySide6, Pillow, imagehash, pillow-heif)
 
 ## Intégration bureau (KDE)

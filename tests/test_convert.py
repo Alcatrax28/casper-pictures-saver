@@ -72,9 +72,9 @@ class VideoTest(unittest.TestCase):
     def test_progress_and_metadata(self):
         seen = []
         ok, failures, _ = cv.convert(cv.plan([self.src], H264), H264,
-                                     progress=lambda label, i, total, name: seen.append(i))
+                                     progress=lambda label, i, total, name: seen.append((i, total)))
         self.assertEqual((ok, failures), (1, []))
-        self.assertTrue(any(0 < i < 1000 for i in seen), seen)        # progression intra-fichier
+        self.assertTrue(any(0 < i < total for i, total in seen), seen)   # progression intra-fichier
         out = self.src.with_name("clip_conv.mp4")
         tags = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format_tags=creation_time',
                                '-of', 'csv=p=0', str(out)], capture_output=True, text=True).stdout
