@@ -5,23 +5,19 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMessageBox,
-                               QPushButton, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QPushButton, QVBoxLayout, QWidget)
 
 from core import convert as cv
 from core.duplicates import fmt_size, fsize
 
 from .duplicates_page import _trash
-from .widgets import ProgressPanel, Worker
-
-PATH = Qt.UserRole
+from .widgets import CheckTree, ProgressPanel, Worker
 
 
 class ConvertPage(QWidget):
     def __init__(self):
         super().__init__()
         self.worker = None
-        self.busy = False
         self.root = None
 
         # ── Dossier ──
@@ -52,9 +48,7 @@ class ConvertPage(QWidget):
         self.progress = ProgressPanel()
 
         # ── Fichiers ──
-        self.tree = QTreeWidget()
-        self.tree.setRootIsDecorated(False)
-        self.tree.setHeaderLabels(["Source", "Taille", "Résultat"])
+        self.tree = CheckTree(["Source", "Taille", "Résultat"])
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tree.header().setSectionResizeMode(2, QHeaderView.Stretch)
         self.tree.itemChanged.connect(self._update_summary)
@@ -66,8 +60,8 @@ class ConvertPage(QWidget):
         self.keep.setToolTip("Décoché : les originaux convertis avec succès vont à la corbeille.")
         self.convert_btn = QPushButton("Convertir", clicked=self._convert)
         bottom = QHBoxLayout()
-        bottom.addWidget(QPushButton("Tout cocher", clicked=lambda: self._check_all(True)))
-        bottom.addWidget(QPushButton("Tout décocher", clicked=lambda: self._check_all(False)))
+        bottom.addWidget(QPushButton("Tout cocher", clicked=lambda: self.tree.set_all(True)))
+        bottom.addWidget(QPushButton("Tout décocher", clicked=lambda: self.tree.set_all(False)))
         bottom.addWidget(self.summary, 1)
         bottom.addWidget(self.keep)
         bottom.addWidget(self.convert_btn)
@@ -103,35 +97,18 @@ class ConvertPage(QWidget):
         self.tree.blockSignals(True)
         self.tree.clear()
         for src, dst in cv.plan(files, m):
-            it = QTreeWidgetItem([str(src.relative_to(folder)), fmt_size(fsize(src)), dst.name])
-            it.setData(0, PATH, src)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(0, Qt.Checked)
+            it = self.tree.add([str(src.relative_to(folder)), fmt_size(fsize(src)), dst.name], src)
             it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
-            self.tree.addTopLevelItem(it)
         self.tree.resizeColumnToContents(1)
         self.tree.blockSignals(False)
         self._update_summary()
 
-    def _items(self):
-        return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
-
-    def _checked(self):
-        return [it.data(0, PATH) for it in self._items() if it.checkState(0) == Qt.Checked]
-
-    def _check_all(self, state):
-        self.tree.blockSignals(True)
-        for it in self._items():
-            it.setCheckState(0, Qt.Checked if state else Qt.Unchecked)
-        self.tree.blockSignals(False)
-        self._update_summary()
-
     def _update_summary(self, *_):
-        n = len(self._checked())
+        n = len(self.tree.checked())
         total = self.tree.topLevelItemCount()
         self.summary.setText(f"{n} / {total} fichier(s) à convertir" if self.root
                              else "Choisissez un dossier puis « Charger ».")
-        self.convert_btn.setEnabled(bool(n) and not self.busy)
+        self.convert_btn.setEnabled(bool(n) and not self.progress.busy)
 
     # ── Conversion ───────────────────────────────────────────────────────────
 
@@ -140,7 +117,7 @@ class ConvertPage(QWidget):
         if err := cv.missing_tool(m):
             QMessageBox.warning(self, "Outil manquant", err)
             return
-        files = self._checked()
+        files = self.tree.checked()
         keep = self.keep.isChecked()
         msg = f"Convertir {len(files)} fichier(s) en {cv.MODES[m][0].split('→')[1].strip()} ?"
         if not keep:
@@ -150,21 +127,10 @@ class ConvertPage(QWidget):
         if QMessageBox.question(self, "Confirmer", msg) != QMessageBox.Yes:
             return
         # Plan recalculé au dernier moment : un fichier a pu apparaître depuis l'aperçu
-        worker = Worker(cv.convert, cv.plan(files, m), m, keep=keep, remove=_trash)
-        self.worker = worker
-        self.busy = True
-        for w in (self.tree, self.mode, self.convert_btn):
-            w.setEnabled(False)
-        worker.succeeded.connect(self._on_done)
-        worker.failed.connect(lambda msg: QMessageBox.critical(self, "Erreur", msg))
-        worker.finished.connect(self._finished)
-        self.progress.start(worker)
-
-    def _finished(self):
-        self.busy = False
-        self.tree.setEnabled(True)
-        self.mode.setEnabled(True)
-        self._update_summary()
+        self.worker = Worker(cv.convert, cv.plan(files, m), m, keep=keep, remove=_trash)
+        self.progress.run(self.worker, self._on_done,
+                          disable=(self.tree, self.mode, self.recursive, self.convert_btn),
+                          on_finished=self._update_summary)
 
     def _on_done(self, result):
         ok, failures, cancelled = result

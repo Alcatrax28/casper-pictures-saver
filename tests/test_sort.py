@@ -4,8 +4,10 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -79,6 +81,26 @@ class SortTest(unittest.TestCase):
         s = st.transfer(st.analyse(st.list_media(self.src)), dest, dest, True, self.src)
         self.assertEqual((s['done'], s['identical']), (0, 5))       # rien n'est renommé en _1
 
+    def test_failed_copy_leaves_no_partial_file(self):
+        def half_copy(src, dst, **_):
+            Path(dst).write_bytes(Path(src).read_bytes()[:3])   # copie tronquée…
+            raise OSError(28, "No space left on device")          # …puis disque plein
+        items = st.analyse(st.list_media(self.src))
+        with mock.patch.object(st.shutil, 'copy2', half_copy):
+            s = st.transfer(items[:2], self.photos, self.videos, False, self.src)
+        self.assertEqual((s['done'], len(s['errors'])), (0, 2))
+        self.assertEqual(self.tree(self.photos), [])               # aucune fausse sauvegarde
+        self.assertEqual(len(self.tree(self.src)), 4)              # originaux intacts
+
+    def test_error_never_deletes_previous_destination(self):
+        items = st.analyse([self.src / "exif.jpg"])
+        items.append((self.src / "absent.jpg", None, "test"))       # échoue dans la branche « sans date »
+        (self.photos / "2019").mkdir(parents=True)                  # le mkdir simulé ne crée rien
+        with mock.patch.object(Path, 'mkdir', side_effect=[None, OSError("refusé")]):
+            s = st.transfer(items, self.photos, self.videos, True, self.src)
+        self.assertEqual(len(s['errors']), 1)
+        self.assertEqual(self.tree(self.photos), ["2019/exif.jpg"])  # la réussite précédente reste
+
     def test_move_no_date_to_error_dir_which_is_then_skipped(self):
         items = [(self.src / "sans_date.png", None, "test")]
         st.transfer(items, self.photos, self.videos, True, self.src)
@@ -94,6 +116,23 @@ class VideoDateTest(unittest.TestCase):
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1',
                             '-metadata', 'creation_time=2018-08-09T10:11:12Z', str(clip)], check=True)
             self.assertEqual(st.detect_year(clip), (2018, "métadonnées vidéo"))
+
+    def test_new_year_video_uses_local_time(self):
+        old_tz = os.environ.get('TZ')
+        os.environ['TZ'] = 'Europe/Paris'
+        time.tzset()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                clip = Path(tmp) / "reveillon.mp4"
+                subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1',
+                                '-metadata', 'creation_time=2023-12-31T23:30:00Z', str(clip)], check=True)
+                self.assertEqual(st.detect_year(clip)[0], 2024)    # 00 h 30 à Paris
+        finally:
+            if old_tz is None:
+                os.environ.pop('TZ')
+            else:
+                os.environ['TZ'] = old_tz
+            time.tzset()
 
 
 if __name__ == '__main__':

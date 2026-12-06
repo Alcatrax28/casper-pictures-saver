@@ -7,12 +7,12 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QSpinBox, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QSpinBox, QVBoxLayout,
+                               QWidget)
 
 from core import rename as rn
 
-from .widgets import ProgressPanel, Worker
+from .widgets import CheckTree, ProgressPanel, Worker
 
 PATH = Qt.UserRole
 GREY = QBrush(QColor(128, 128, 128))
@@ -23,7 +23,6 @@ class RenamePage(QWidget):
     def __init__(self):
         super().__init__()
         self.worker = None
-        self.busy = False
         self.files = []
         self.plan = []
         self.root = None
@@ -86,9 +85,7 @@ class RenamePage(QWidget):
         self.progress = ProgressPanel()
 
         # ── Aperçu ──
-        self.tree = QTreeWidget()
-        self.tree.setRootIsDecorated(False)
-        self.tree.setHeaderLabels(["Avant", "Après"])
+        self.tree = CheckTree(["Avant", "Après"])
         self.tree.header().setSectionResizeMode(QHeaderView.Stretch)
         self.tree.itemChanged.connect(lambda *_: self._schedule())
 
@@ -97,8 +94,8 @@ class RenamePage(QWidget):
         self.undo_btn = QPushButton("Annuler le dernier renommage", clicked=self._undo)
         self.apply_btn = QPushButton("Appliquer", clicked=self._apply)
         bottom = QHBoxLayout()
-        bottom.addWidget(QPushButton("Tout cocher", clicked=lambda: self._check_all(True)))
-        bottom.addWidget(QPushButton("Tout décocher", clicked=lambda: self._check_all(False)))
+        bottom.addWidget(QPushButton("Tout cocher", clicked=lambda: self.tree.set_all(True)))
+        bottom.addWidget(QPushButton("Tout décocher", clicked=lambda: self.tree.set_all(False)))
         bottom.addWidget(self.summary, 1)
         bottom.addWidget(self.undo_btn)
         bottom.addWidget(self.apply_btn)
@@ -187,33 +184,19 @@ class RenamePage(QWidget):
         self.tree.blockSignals(True)
         self.tree.clear()
         for p in self.files:
-            it = QTreeWidgetItem([str(p.relative_to(folder)), ""])
-            it.setData(0, PATH, p)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(0, Qt.Checked)
-            self.tree.addTopLevelItem(it)
-        self.tree.blockSignals(False)
-        self._refresh()
-
-    def _items(self):
-        return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
-
-    def _check_all(self, state):
-        self.tree.blockSignals(True)
-        for it in self._items():
-            it.setCheckState(0, Qt.Checked if state else Qt.Unchecked)
+            self.tree.add([str(p.relative_to(folder)), ""], p)
         self.tree.blockSignals(False)
         self._refresh()
 
     # ── Aperçu ───────────────────────────────────────────────────────────────
 
     def _schedule(self):
-        if not self.busy:
+        if not self.progress.busy:
             self.timer.start()
 
     def _refresh(self):
-        self.undo_btn.setEnabled(not self.busy and self.root is not None and rn.has_undo(self.root))
-        checked = [it.data(0, PATH) for it in self._items() if it.checkState(0) == Qt.Checked]
+        self.undo_btn.setEnabled(not self.progress.busy and self.root is not None and rn.has_undo(self.root))
+        checked = self.tree.checked()
         self.error.clear()
         try:
             transform = rn.make_transform(self.mode.currentIndex(), count=len(checked),
@@ -236,7 +219,7 @@ class RenamePage(QWidget):
     def _show_plan(self):
         by_path = {p: (new, conflict) for p, new, conflict in self.plan}
         self.tree.blockSignals(True)
-        for it in self._items():
+        for it in self.tree.items():
             new, conflict = by_path.get(it.data(0, PATH), (None, False))
             it.setText(1, f"{new}   (nom déjà pris → suffixe ajouté)" if conflict else (new or "—"))
             it.setForeground(1, ORANGE if conflict else GREY if not new else QBrush())
@@ -244,24 +227,17 @@ class RenamePage(QWidget):
         self.tree.blockSignals(False)
         n = sum(1 for _, new, _ in self.plan if new)
         self.summary.setText(f"{n} renommage(s) / {len(self.files)} fichier(s)")
-        self.apply_btn.setEnabled(bool(n) and not self.busy)
+        self.apply_btn.setEnabled(bool(n) and not self.progress.busy)
 
     # ── Application ──────────────────────────────────────────────────────────
 
     def _start(self, worker, on_done):
         self.worker = worker
-        self.busy = True
-        for w in (self.apply_btn, self.undo_btn, self.tree, self.mode):
-            w.setEnabled(False)
-        worker.succeeded.connect(on_done)
-        worker.failed.connect(lambda msg: QMessageBox.critical(self, "Erreur", msg))
-        worker.finished.connect(self._done)
-        self.progress.start(worker)
+        self.progress.run(worker, on_done,
+                          disable=(self.apply_btn, self.undo_btn, self.tree, self.mode),
+                          on_finished=self._done)
 
     def _done(self):
-        self.busy = False
-        self.tree.setEnabled(True)
-        self.mode.setEnabled(True)
         self._show_plan()
         self.undo_btn.setEnabled(rn.has_undo(self.root))
 
@@ -271,10 +247,7 @@ class RenamePage(QWidget):
                                 "Annulable ensuite avec « Annuler le dernier renommage ».") \
                 != QMessageBox.Yes:
             return
-        self._start(Worker(rn.apply, self.root, self.plan), self._on_applied)
-
-    def _on_applied(self, result):
-        self._report(result, "renommé(s)")
+        self._start(Worker(rn.apply, self.root, self.plan), lambda r: self._report(r, "renommé(s)"))
 
     def _undo(self):
         if QMessageBox.question(self, "Annuler le renommage",

@@ -1,10 +1,11 @@
-"""Briques partagées : tâche de fond annulable + panneau de progression animé."""
+"""Briques partagées : tâche de fond annulable, panneau de progression animé, liste à cocher."""
 
 import threading
 
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import QThread, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+                               QPushButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 _CAT = [
@@ -41,7 +42,7 @@ class Worker(QThread):
 
 
 class ProgressPanel(QWidget):
-    """Chat animé + barre + fichier en cours + bouton Annuler (affichage de start → finish)."""
+    """Chat animé + barre + fichier en cours + bouton Annuler, visible pendant une tâche."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -70,11 +71,27 @@ class ProgressPanel(QWidget):
         self._tick()
         self.hide()
 
-    def start(self, worker, label="Préparation…"):
+    @property
+    def busy(self):
+        return self._worker is not None
+
+    def run(self, worker, on_done, disable=(), on_finished=None):
+        """
+        Lance worker : grise `disable` pendant la tâche, appelle on_done(résultat),
+        affiche les erreurs, puis réactive et appelle on_finished().
+        """
         self._worker = worker
         worker.progressed.connect(self._on_progress)
+        worker.succeeded.connect(on_done)
+        worker.failed.connect(lambda msg: QMessageBox.critical(self.window(), "Erreur", msg))
+        # _finish d'abord : `busy` est déjà faux quand on_finished s'exécute
         worker.finished.connect(self._finish)
-        self.label.setText(label)
+        worker.finished.connect(lambda: [w.setEnabled(True) for w in disable])
+        if on_finished:
+            worker.finished.connect(on_finished)
+        for w in disable:
+            w.setEnabled(False)
+        self.label.setText("Préparation…")
         self.file.clear()
         self.bar.setRange(0, 0)   # indéterminé tant qu'aucun total n'est connu
         self.cancel_btn.setEnabled(True)
@@ -102,3 +119,35 @@ class ProgressPanel(QWidget):
         self._timer.stop()
         self.hide()
         self._worker = None
+
+
+class CheckTree(QTreeWidget):
+    """Liste plate à cases à cocher ; chaque ligne porte une donnée (Qt.UserRole)."""
+
+    def __init__(self, headers):
+        super().__init__()
+        self.setRootIsDecorated(False)
+        self.setHeaderLabels(headers)
+
+    def add(self, texts, data):
+        it = QTreeWidgetItem(texts)
+        it.setData(0, Qt.UserRole, data)
+        it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+        it.setCheckState(0, Qt.Checked)
+        self.addTopLevelItem(it)
+        return it
+
+    def items(self):
+        return [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+
+    def checked(self):
+        return [it.data(0, Qt.UserRole) for it in self.items() if it.checkState(0) == Qt.Checked]
+
+    def set_all(self, state):
+        """Coche / décoche tout, puis émet un seul itemChanged (pas un par ligne)."""
+        self.blockSignals(True)
+        for it in self.items():
+            it.setCheckState(0, Qt.Checked if state else Qt.Unchecked)
+        self.blockSignals(False)
+        if self.topLevelItemCount():
+            self.itemChanged.emit(self.topLevelItem(0), 0)

@@ -6,14 +6,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFormLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMessageBox,
-                               QPushButton, QRadioButton, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QPushButton, QRadioButton, QVBoxLayout,
+                               QWidget)
 
 from core import sort as st
 
-from .widgets import ProgressPanel, Worker
+from .widgets import CheckTree, ProgressPanel, Worker
 
-ITEM = Qt.UserRole
 ORANGE = QBrush(QColor(210, 120, 0))
 
 
@@ -21,8 +20,8 @@ class SortPage(QWidget):
     def __init__(self):
         super().__init__()
         self.worker = None
-        self.busy = False
         self.src_root = None
+        self.interrupted = False
 
         # ── Dossiers ──
         pictures = Path.home() / 'Images'
@@ -54,10 +53,8 @@ class SortPage(QWidget):
         self.progress = ProgressPanel()
 
         # ── Aperçu ──
-        self.tree = QTreeWidget()
-        self.tree.setRootIsDecorated(False)
+        self.tree = CheckTree(["Fichier", "Année", "Date trouvée via", "Destination"])
         self.tree.setSortingEnabled(True)
-        self.tree.setHeaderLabels(["Fichier", "Année", "Date trouvée via", "Destination"])
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tree.header().setSectionResizeMode(3, QHeaderView.Stretch)
         self.tree.itemChanged.connect(self._update_summary)
@@ -66,8 +63,8 @@ class SortPage(QWidget):
         self.summary = QLabel()
         self.run_btn = QPushButton("Lancer le tri", clicked=self._run)
         bottom = QHBoxLayout()
-        bottom.addWidget(QPushButton("Tout cocher", clicked=lambda: self._check_all(True)))
-        bottom.addWidget(QPushButton("Tout décocher", clicked=lambda: self._check_all(False)))
+        bottom.addWidget(QPushButton("Tout cocher", clicked=lambda: self.tree.set_all(True)))
+        bottom.addWidget(QPushButton("Tout décocher", clicked=lambda: self.tree.set_all(False)))
         bottom.addWidget(self.summary, 1)
         bottom.addWidget(self.run_btn)
 
@@ -97,19 +94,9 @@ class SortPage(QWidget):
 
     def _start(self, worker, on_done):
         self.worker = worker
-        self.busy = True
-        for w in (self.scan_btn, self.run_btn, self.tree, self.copy, self.move):
-            w.setEnabled(False)
-        worker.succeeded.connect(on_done)
-        worker.failed.connect(lambda msg: QMessageBox.critical(self, "Erreur", msg))
-        worker.finished.connect(self._finished)
-        self.progress.start(worker)
-
-    def _finished(self):
-        self.busy = False
-        for w in (self.scan_btn, self.tree, self.copy, self.move):
-            w.setEnabled(True)
-        self._update_summary()
+        self.progress.run(worker, on_done,
+                          disable=(self.scan_btn, self.run_btn, self.tree, self.copy, self.move),
+                          on_finished=self._update_summary)
 
     def _scan(self):
         src = Path(self.src[0].text()).expanduser()
@@ -117,25 +104,23 @@ class SortPage(QWidget):
             QMessageBox.warning(self, "Dossier introuvable", f"« {src} » n'est pas un dossier.")
             return
         self.src_root = src
+        self.interrupted = False
         self.tree.clear()
         self._start(Worker(lambda progress, cancelled:
                            st.analyse(st.list_media(src), progress, cancelled)), self._on_analysed)
 
     def _on_analysed(self, items):
+        self.interrupted = self.worker.is_cancelled()
         self.tree.setSortingEnabled(False)
         self.tree.blockSignals(True)
         for item in items:
             path, year, origin = item
-            it = QTreeWidgetItem([str(path.relative_to(self.src_root)),
-                                  str(year) if year else "—", origin, ""])
-            it.setData(0, ITEM, item)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(0, Qt.Checked)
+            it = self.tree.add([str(path.relative_to(self.src_root)),
+                                str(year) if year else "—", origin, ""], item)
             if origin == "date de modification":
                 it.setForeground(2, ORANGE)
                 it.setToolTip(2, "Ni EXIF ni date dans le nom : l'année vient de la date de "
                                  "modification, qui peut être celle d'une copie.")
-            self.tree.addTopLevelItem(it)
         self.tree.blockSignals(False)
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(1, Qt.AscendingOrder)
@@ -145,14 +130,11 @@ class SortPage(QWidget):
 
     # ── Aperçu des destinations ──────────────────────────────────────────────
 
-    def _items(self):
-        return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
-
     def _refresh_dest(self, *_):
         photos, videos = self.dst_photos[0].text(), self.dst_videos[0].text()
         self.tree.blockSignals(True)
-        for it in self._items():
-            path, year, _ = it.data(0, ITEM)
+        for it in self.tree.items():
+            path, year, _ = it.data(0, Qt.UserRole)
             if year is None:
                 dest = f"{st.ERROR_DIR}/" if self.move.isChecked() else "laissé en place (sans date)"
             else:
@@ -162,18 +144,8 @@ class SortPage(QWidget):
         self.tree.blockSignals(False)
         self._update_summary()
 
-    def _check_all(self, state):
-        self.tree.blockSignals(True)
-        for it in self._items():
-            it.setCheckState(0, Qt.Checked if state else Qt.Unchecked)
-        self.tree.blockSignals(False)
-        self._update_summary()
-
-    def _checked(self):
-        return [it.data(0, ITEM) for it in self._items() if it.checkState(0) == Qt.Checked]
-
     def _update_summary(self, *_):
-        items = self._checked()
+        items = self.tree.checked()
         if not self.tree.topLevelItemCount():
             self.summary.setText("Choisissez les dossiers puis « Analyser ».")
         else:
@@ -183,13 +155,16 @@ class SortPage(QWidget):
             parts = [f"{y} : {n}" for y, n in sorted((k, v) for k, v in years.items() if k)]
             if None in years:
                 parts.append(f"sans date : {years[None]}")
-            self.summary.setText(f"{len(items)} fichier(s) — " + " · ".join(parts))
-        self.run_btn.setEnabled(bool(items) and not self.busy)
+            text = f"{len(items)} fichier(s) — " + " · ".join(parts)
+            if self.interrupted:
+                text = "⚠ Analyse interrompue, liste incomplète — " + text
+            self.summary.setText(text)
+        self.run_btn.setEnabled(bool(items) and not self.progress.busy)
 
     # ── Tri ──────────────────────────────────────────────────────────────────
 
     def _run(self):
-        items = self._checked()
+        items = self.tree.checked()
         photos, videos = self.dst_photos[0].text().strip(), self.dst_videos[0].text().strip()
         needs_photos = any(y and not st.is_video(p) for p, y, _ in items)
         needs_videos = any(y and st.is_video(p) for p, y, _ in items)

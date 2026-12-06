@@ -94,6 +94,7 @@ def transfer(items, dest_photos, dest_videos, move, src_root,
             stats['cancelled'] = True
             break
         progress(f"{verb} en cours…", i, len(items), src.name)
+        dst = None   # remis à zéro à chaque fichier : jamais la destination du précédent
         try:
             if year is None:
                 stats['no_date'] += 1
@@ -114,6 +115,10 @@ def transfer(items, dest_photos, dest_videos, move, src_root,
             else:
                 shutil.copy2(src, dst)
         except OSError as e:
+            # _target() choisit un nom libre : ce qui s'y trouve est notre copie
+            # inachevée (disque plein…), à ne pas laisser passer pour une sauvegarde.
+            if dst is not None and src.exists():
+                dst.unlink(missing_ok=True)
             stats['errors'].append((src, str(e)))
             continue
         stats['done'] += 1

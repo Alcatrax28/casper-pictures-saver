@@ -50,7 +50,9 @@ def video_datetime(path):
         out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format_tags=creation_time',
                               '-of', 'csv=p=0', str(path)],
                              capture_output=True, text=True, timeout=30).stdout.strip()
-        dt = datetime.fromisoformat(out.replace('Z', '+00:00')).replace(tzinfo=None)
+        dt = datetime.fromisoformat(out.replace('Z', '+00:00'))
+        if dt.tzinfo:   # creation_time est en UTC : 00 h 30 le 1er janvier à Paris = 23 h 30 la veille
+            dt = dt.astimezone().replace(tzinfo=None)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
     return dt if _plausible(dt) else None

@@ -32,7 +32,6 @@ class DuplicatesPage(QWidget):
     def __init__(self):
         super().__init__()
         self.worker = None
-        self.busy = False
 
         # ── Choix du dossier ──
         self.folder = QLineEdit(str(Path.home() / 'Images'))
@@ -103,7 +102,7 @@ class DuplicatesPage(QWidget):
         lay.addWidget(split, 1)
         lay.addLayout(sel)
         lay.addLayout(bottom)
-        self._set_busy(False)
+        self._update_summary()
 
     # ── Analyse ──────────────────────────────────────────────────────────────
 
@@ -112,19 +111,10 @@ class DuplicatesPage(QWidget):
         if d:
             self.folder.setText(d)
 
-    def _set_busy(self, busy):
-        self.busy = busy
-        self.scan_btn.setEnabled(not busy)
-        self.tree.setEnabled(not busy)
-        self._update_summary()
-
     def _start(self, worker, on_done):
         self.worker = worker
-        worker.succeeded.connect(on_done)
-        worker.failed.connect(lambda msg: QMessageBox.critical(self, "Erreur", msg))
-        worker.finished.connect(lambda: self._set_busy(False))
-        self._set_busy(True)
-        self.progress.start(worker)
+        self.progress.run(worker, on_done, disable=(self.scan_btn, self.tree, self.delete_btn),
+                          on_finished=self._update_summary)
 
     def _scan(self):
         folder = Path(self.folder.text()).expanduser()
@@ -209,7 +199,7 @@ class DuplicatesPage(QWidget):
         size = sum(dup.fsize(p) for p in checked)
         self.summary.setText(f"{self.tree.topLevelItemCount()} groupe(s) · "
                              f"{len(checked)} coché(s) · {dup.fmt_size(size)}")
-        self.delete_btn.setEnabled(bool(checked) and not self.busy)
+        self.delete_btn.setEnabled(bool(checked) and not self.progress.busy)
 
     # ── Aperçu ───────────────────────────────────────────────────────────────
 
