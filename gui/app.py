@@ -14,6 +14,7 @@ from version import APP_NAME, __version__
 from .convert_page import ConvertPage
 from .duplicates_page import DuplicatesPage
 from .rename_page import RenamePage
+from .sort_page import SortPage
 
 # PyInstaller extrait les données dans sys._MEIPASS
 _ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent.parent))
@@ -35,7 +36,7 @@ class MainWindow(QMainWindow):
         pages = [
             ("F1", "Sauvegarde Android", _todo("Sauvegarde Android via KDE Connect")),
             ("F2", "Doublons", DuplicatesPage()),
-            ("F3", "Tri par date", _todo("Tri de médias via métadonnées")),
+            ("F3", "Tri par date", SortPage()),
             ("F4", "Renommage", RenamePage()),
             ("F5", "Conversion", ConvertPage()),
             ("F6", "Changelog", _todo("Changelog")),

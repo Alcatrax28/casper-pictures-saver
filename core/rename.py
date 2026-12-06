@@ -9,8 +9,9 @@ Logique de renommage en lot, sans interface.
 
 import json
 import re
-from datetime import datetime
 from pathlib import Path
+
+from .metadata import exif_datetime
 
 UNDO_FILE = ".f4_undo.json"
 VIDEO_EXT = {'.mp4', '.mov', '.avi', '.mkv', '.3gp', '.m4v', '.wmv', '.webm', '.flv'}
@@ -118,22 +119,8 @@ def _predefined(path, idx):
 
 
 def _exif(path, idx):
-    try:
-        from PIL import Image
-        try:
-            from pillow_heif import register_heif_opener
-            register_heif_opener()
-        except ImportError:
-            pass
-        with Image.open(path) as img:
-            exif = img.getexif()
-        # DateTimeOriginal / DateTimeDigitized (sous-IFD Exif), sinon DateTime
-        sub = exif.get_ifd(0x8769)
-        val = sub.get(36867) or sub.get(36868) or exif.get(306)
-        dt = datetime.strptime(str(val).strip()[:19], "%Y:%m:%d %H:%M:%S")
-    except Exception:
-        return None
-    return dt.strftime("IMG_%Y-%m-%d_%H-%M-%S") + path.suffix
+    dt = exif_datetime(path)
+    return dt.strftime("IMG_%Y-%m-%d_%H-%M-%S") + path.suffix if dt else None
 
 
 # ─── Plan (aperçu exact de ce qui sera appliqué) ─────────────────────────────
