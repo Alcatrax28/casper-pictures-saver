@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from version import APP_NAME, __version__
 
+from .backup_page import BackupPage
 from .convert_page import ConvertPage
 from .duplicates_page import DuplicatesPage
 from .rename_page import RenamePage
@@ -34,7 +35,7 @@ class MainWindow(QMainWindow):
         self.resize(1100, 720)
 
         pages = [
-            ("F1", "Sauvegarde Android", _todo("Sauvegarde Android via KDE Connect")),
+            ("F1", "Sauvegarde Android", BackupPage()),
             ("F2", "Doublons", DuplicatesPage()),
             ("F3", "Tri par date", SortPage()),
             ("F4", "Renommage", RenamePage()),
