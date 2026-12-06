@@ -6,8 +6,9 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[('icon.png', '.')],
-    # Imports faits dans des fonctions (Pillow, imagehash, pillow-heif) : listés pour PyInstaller.
-    hiddenimports=['PIL.Image', 'imagehash', 'pillow_heif'],
+    # Imports invisibles pour PyInstaller : faits dans des fonctions (Pillow, imagehash,
+    # pillow-heif) ou par importlib (gui.app, chargé ainsi par main.py).
+    hiddenimports=['gui.app', 'PIL.Image', 'imagehash', 'pillow_heif'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
