@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from version import APP_NAME, __version__
 
+from .convert_page import ConvertPage
 from .duplicates_page import DuplicatesPage
 from .rename_page import RenamePage
 
@@ -36,7 +37,7 @@ class MainWindow(QMainWindow):
             ("F2", "Doublons", DuplicatesPage()),
             ("F3", "Tri par date", _todo("Tri de médias via métadonnées")),
             ("F4", "Renommage", RenamePage()),
-            ("F5", "Conversion", _todo("Conversion d'images et de vidéos")),
+            ("F5", "Conversion", ConvertPage()),
             ("F6", "Changelog", _todo("Changelog")),
         ]
 
