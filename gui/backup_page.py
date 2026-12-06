@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QVBoxLayout, QWidget)
 
-import kdeconnect
+from core import kdeconnect
 from core import backup as bk
 
 from .widgets import ProgressPanel, Worker

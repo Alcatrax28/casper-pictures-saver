@@ -14,7 +14,7 @@ import os
 import shutil
 from pathlib import Path
 
-import kdeconnect
+from . import kdeconnect
 
 PHOTO_EXT = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.heic', '.heif'}
 VIDEO_EXT = {'.mp4', '.mov', '.avi', '.mkv', '.3gp', '.m4v', '.wmv'}

@@ -1,71 +1,66 @@
 # Casper Pictures Saver
 
-Application en ligne de commande (TUI curses) pour la gestion de photos et vidéos sous Linux.
+Application de bureau (Qt / PySide6) pour sauvegarder, trier et gérer ses photos et vidéos sous Linux.
 
 ## Fonctionnalités
+
+Chaque module est une page de la fenêtre, accessible à la souris ou par sa touche.
 
 | Touche | Module | Description |
 |--------|--------|-------------|
 | F1 | Sauvegarde Android | Transfert sans fil depuis un téléphone via KDE Connect |
-| F2 | Détection de doublons de médias | Suppression de doublons par hash MD5 et empreinte visuelle |
-| F3 | Tri de médias par date | Classement des photos/vidéos par année avec destinations séparées |
-| F4 | Renommage en lot | 9 modes de renommage avec prévisualisation et annulation |
-| F5 | Conversion de médias | Conversion d'images (JPG/PNG/WebP) et de vidéos (MP4/WebM) |
+| F2 | Détection de doublons | Doublons exacts (MD5) et images similaires (pHash), revue avant suppression |
+| F3 | Tri par date | Classement des photos/vidéos par année, destinations séparées |
+| F4 | Renommage en lot | 9 modes, aperçu en direct, annulation |
+| F5 | Conversion | Images (JPG/PNG/WebP) et vidéos (MP4/WebM), métadonnées conservées |
 | F6 | Changelog | Historique des versions |
 
-Une vérification de mise à jour (dernière [release GitHub](https://github.com/Alcatrax28/casper-pictures-saver/releases)) s'exécute en tâche de fond au lancement : si une version plus récente est disponible, une bannière s'affiche dans le menu principal et **F9** l'installe : téléchargement du binaire avec vérification SHA-256 puis remplacement, ou `git pull` si le programme est lancé depuis les sources. Le programme redémarre ensuite sur la nouvelle version. Résultat de la vérification mis en cache 24h, échec silencieux si hors ligne — n'affecte jamais le démarrage.
+Partout : choix des dossiers par les fenêtres natives du bureau, listes à cases à cocher, opérations longues en tâche de fond avec barre de progression, chat animé et bouton **Annuler** (le fichier en cours est abandonné proprement, rien de partiel n'est laissé).
+
+**Mise à jour** : au lancement, la dernière [release GitHub](https://github.com/Alcatrax28/casper-pictures-saver/releases) est vérifiée en tâche de fond (résultat mis en cache 24 h, silencieux hors ligne). Si une version plus récente existe, une bannière s'affiche ; **Installer** (ou **F9**) télécharge le binaire et vérifie son empreinte SHA-256, ou fait un `git pull` si le programme tourne depuis les sources, puis redémarre. En cas d'échec, la version en place reste intacte.
 
 ### F1 — Sauvegarde Android via KDE Connect
 
-- Détecte automatiquement les appareils KDE Connect accessibles
-- Monte le système de fichiers Android via SFTP (D-Bus / qdbus6)
-- Trouve automatiquement le dossier `DCIM/Camera`
-- Choix du type de média : Photos uniquement, Vidéos uniquement, ou les deux
-- Comparaison par **contenu** (hash MD5 complet + taille) pour éviter les doublons
-- Cache d'indexation persistant : pas de re-hachage si le dossier n'a pas changé
-- Animation de progression (chat ASCII) dans un thread dédié — reste fluide même sur des fichiers volumineux
-- Annulation propre avec **Échap** : confirmation visuelle immédiate (barre jaune), le fichier en cours se termine, puis l'opération s'arrête
+- Liste des téléphones joignables, montage SFTP (D-Bus / qdbus6), dossier `DCIM/Camera` trouvé automatiquement
+- Choix : photos, vidéos, ou les deux
+- Comparaison par **contenu** (taille + MD5 complet) avec la destination — relancer une sauvegarde ne recopie jamais rien — et, en option, avec un dossier de comparaison (votre photothèque)
+- Cache d'indexation incrémental : seuls les fichiers nouveaux ou modifiés sont re-hachés
+- Coupure de KDE Connect en cours de route : le téléphone est attendu (5 min) puis remonté, le transfert reprend
 
-### F2 — Détection de doublons de médias
+### F2 — Détection de doublons
 
-- **Passe 1** : hash MD5 exact (images + vidéos)
-- **Passe 2** : empreinte perceptuelle pHash (images uniquement, distance de Hamming ≤ 4)
-- Règle de conservation automatique : fichier le plus grand, nom le plus court, plus ancien
-- Revue manuelle avec cases à cocher avant toute suppression
-- Annulation propre avec **Échap** pendant la suppression
+- **Passe 1** : MD5 exact (images + vidéos), pré-cochés
+- **Passe 2** : empreinte perceptuelle pHash (images, distance de Hamming ≤ 4), jamais pré-cochés
+- Sélection rapide : recommandée (plus grand / nom le plus court / plus ancien), garder le plus ancien, garder le plus récent
+- Aperçu de l'image, double-clic pour ouvrir
+- Suppression vers la **corbeille** par défaut ; alerte si tous les fichiers d'un groupe sont cochés
+- Les liens symboliques sont ignorés
 
-### F3 — Tri de médias par date
+### F3 — Tri par date
 
-- Extraction de la date depuis l'EXIF, le nom de fichier ou la date de modification
-- **Destinations séparées** : un dossier pour les photos, un pour les vidéos
-- Création automatique de sous-dossiers `<destination>/<année>/`
-- Mode copie ou déplacement au choix
-- Fichiers sans date isolés dans un dossier `Erreur_tri/`
-- Annulation propre avec **Échap** pendant le tri
+- Date lue dans l'EXIF, le nom du fichier (`IMG_`, `VID_`, `PXL_`, `Screenshot_`, `AAAAMMJJ`…), les métadonnées vidéo, sinon la date de modification (signalée en orange)
+- Aperçu triable : année, origine de la date, destination
+- Destinations séparées photos / vidéos, sous-dossiers `<destination>/<année>/`
+- Copie (la source n'est jamais modifiée) ou déplacement (fichiers sans date → `Erreur_tri/`)
+- Un fichier déjà présent à l'identique est ignoré : relancer un tri ne crée pas de copies `_1`
 
 ### F4 — Renommage en lot
 
-9 modes disponibles : dates prédéfinies IMG/VID, préfixe/suffixe, rechercher/remplacer (regex), casse, numérotation, extension, suppression de caractères, insertion, EXIF DateTimeOriginal.
+9 modes : dates prédéfinies IMG/VID, préfixe/suffixe, rechercher/remplacer (regex), casse, numérotation, extension, suppression de caractères, insertion, EXIF DateTimeOriginal.
 
-- Préfixe **VID_** automatique pour les vidéos en mode prédéfini (IMG_ pour les images)
-- Prévisualisation avant application
-- Option récursive (sous-dossiers)
-- Journal d'annulation par dossier
-- Annulation propre avec **Échap** pendant le renommage
+- Aperçu Avant / Après recalculé pendant la saisie, conflits de noms signalés
+- Option sous-dossiers, cases pour exclure des fichiers
+- Jamais d'écrasement ; noms invalides refusés
+- Journal d'annulation par dossier (« Annuler le dernier renommage »)
 
-### F5 — Conversion de médias
+### F5 — Conversion
 
-**Images** (via Pillow) :
-- Formats source : JPG, PNG, GIF, BMP, WebP, HEIC/HEIF*, TIFF
-- Formats cible : JPG (qualité 95), PNG (sans perte), WebP (qualité 90)
+**Images** (Pillow) : JPG, PNG, GIF, BMP, WebP, HEIC/HEIF, TIFF → JPG (qualité 95), PNG (sans perte), WebP (qualité 90).
+**Vidéos** (ffmpeg) : MP4, MOV, AVI, MKV, 3GP, M4V, WMV, FLV, WebM → MP4 H.264, MP4 H.265, WebM VP9.
 
-**Vidéos** (via ffmpeg) :
-- Formats source : MP4, MOV, AVI, MKV, 3GP, M4V, WMV, FLV, WebM
-- Formats cible : MP4 H.264 (compatibilité maximale), MP4 H.265 (compression optimale), WebM VP9
-
-Sélection des fichiers avec cases à cocher, prévisualisation avant/après, option de suppression des originaux après conversion. Annulation propre avec **Échap** pendant la conversion.
-
-*HEIC/HEIF requiert `pillow-heif` (`pip install pillow-heif`).
+- EXIF, profil couleur et date de modification conservés
+- Progression à l'intérieur de chaque vidéo ; Annuler interrompt ffmpeg immédiatement
+- Originaux conservés par défaut, sinon mis à la corbeille (jamais si la conversion a échoué)
 
 ## Installation
 
@@ -84,28 +79,30 @@ chmod +x casper-pictures-saver
 git clone https://github.com/Alcatrax28/casper-pictures-saver.git
 cd casper-pictures-saver
 python3 -m venv venv
-source venv/bin/activate
-pip install Pillow imagehash
-python3 main.py
+venv/bin/pip install -r requirements.txt
+./run.sh
 ```
 
 ### Compiler soi-même
 
 ```bash
-pip install pyinstaller
-pyinstaller casper-pictures-saver.spec --clean
+venv/bin/pip install pyinstaller
+venv/bin/pyinstaller casper-pictures-saver.spec --clean
 ./dist/casper-pictures-saver
+```
+
+### Tests
+
+```bash
+venv/bin/python -m unittest discover tests
 ```
 
 ## Prérequis
 
-- Linux avec KDE Plasma 6 (pour F1)
-- `kdeconnect-cli` et `qdbus6` installés (pour F1)
-- KDE Connect configuré et apparié sur le téléphone Android (pour F1)
-- [Pillow](https://python-pillow.org/) pour la lecture EXIF (F3, F4) et la conversion d'images (F5)
-- [imagehash](https://github.com/JohannesBuchner/imagehash) pour la détection visuelle de doublons (F2)
-- [ffmpeg](https://ffmpeg.org/) pour la conversion vidéo (F5) — `sudo pacman -S ffmpeg` ou `sudo apt install ffmpeg`
-- [pillow-heif](https://github.com/bigcat88/pillow_heif) pour la conversion HEIC/HEIF (F5, optionnel)
+- Linux ; KDE Plasma 6 recommandé (F1, fenêtres de dialogue natives)
+- `kdeconnect-cli` et `qdbus6` installés, KDE Connect apparié sur le téléphone Android (F1)
+- [ffmpeg](https://ffmpeg.org/) pour la conversion vidéo (F5) et la date des vidéos (F3) — `sudo pacman -S ffmpeg` ou `sudo apt install ffmpeg`
+- Depuis les sources : Python 3 récent (testé avec 3.14) et les paquets de `requirements.txt` (PySide6, Pillow, imagehash, pillow-heif)
 
 ## Intégration bureau (KDE)
 
@@ -125,7 +122,7 @@ GenericName=Gestionnaire de photos
 Comment=Sauvegarde, tri et gestion de photos via Android/KDE Connect
 Exec=/chemin/vers/dist/casper-pictures-saver
 Icon=casper-pictures-saver
-Terminal=true
+Terminal=false
 Categories=Utility;Graphics;
 EOF
 ```
