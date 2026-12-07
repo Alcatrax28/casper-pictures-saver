@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 from core import faces as fc
 from gui.album_page import AlbumPage
 from gui.faces_page import DATA, FacesPage
-from tests.test_faces import fake_detect, group_of
+from tests.test_faces import fake_animals, fake_detect, group_of
 from tests.test_gui_update import _wait
 
 
@@ -31,6 +31,7 @@ class FacesPagesTest(unittest.TestCase):
             Image.new('RGB', (200 + k, 150), (40 * k, 90, 120)).save(self.lib / f"{stem}.jpg")
         for p in [mock.patch.object(fc, 'DB_PATH', self.root / "faces.db"),
                   mock.patch.object(fc, 'detect', fake_detect),
+                  mock.patch.object(fc, 'detect_animals', fake_animals),
                   mock.patch.object(QMessageBox, 'information', lambda *a, **k: None)]:
             p.start()
             self.addCleanup(p.stop)
@@ -73,6 +74,36 @@ class FacesPagesTest(unittest.TestCase):
         _wait(album.worker)
         self.assertEqual(len(list((self.root / "album").iterdir())), 3)
         self.assertEqual(len(list(self.lib.iterdir())), 4)             # originaux en place
+
+    def test_animals_mode_and_album_tags(self):
+        for k, stem in enumerate(["echo_5", "alice-echo_6"]):
+            Image.new('RGB', (210 + k, 150), (10, 90, 120)).save(self.lib / f"{stem}.jpg")
+        page = FacesPage()
+        self.addCleanup(lambda: page.conn.close())
+        page.show()
+        page.folder.setText(str(self.lib))
+        page._scan()
+        _wait(page.worker)
+        self.assertIn("2 animal(aux)", page.summary.text())
+
+        page.animals_radio.setChecked(True)
+        self.assertTrue(page.cat_btns[0].isHidden())
+        self.assertEqual(page.reject_btn.text(), "Pas cet animal")
+        self.assertEqual(page.groups.count(), 1)                       # un seul inconnu : Echo
+        with mock.patch.object(QInputDialog, 'getItem', lambda *a, **k: ("Echo", True)):
+            page._name()
+        self.assertEqual(page.groups.currentItem().text(), "Echo  (2)")
+
+        page.people_radio.setChecked(True)                             # Echo n'est pas une personne
+        self.assertNotIn("Echo", [page.groups.item(i).text() for i in range(page.groups.count())])
+
+        album = AlbumPage()
+        album.show()
+        tags = {album.people.topLevelItem(i).text(0): album.people.topLevelItem(i)
+                for i in range(album.people.topLevelItemCount())}
+        self.assertEqual(sorted(tags), ["Chats", "Echo"])
+        tags["Chats"].setCheckState(0, Qt.Checked)
+        self.assertEqual(album.photos.topLevelItemCount(), 2)
 
 
 if __name__ == '__main__':

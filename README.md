@@ -13,8 +13,8 @@ Chaque module est une page de la fenêtre, accessible à la souris ou par sa tou
 | F3 | Convertir | Images (JPG/PNG/WebP) et vidéos (MP4/WebM), métadonnées conservées |
 | F4 | Renommer | 9 modes, aperçu en direct, annulation |
 | F5 | Trier | Classement des photos/vidéos par année, destinations séparées |
-| F6 | Visages | Reconnaissance des visages, 100 % locale : regroupement, noms, images de référence |
-| F7 | Albums | Copie des photos où figurent les personnes choisies dans un dossier |
+| F6 | Visages et animaux | Reconnaissance des visages, chats et chiens, 100 % locale : regroupement, noms, images de référence |
+| F7 | Albums | Copie des photos où figurent les personnes, animaux ou espèces choisis dans un dossier |
 
 Partout : choix des dossiers par les fenêtres natives du bureau (en français), listes à cases à cocher, opérations longues en tâche de fond avec barre de progression (calculée sur les octets traités : une vidéo de 2 Go pèse son poids), chat animé et bouton **Annuler** (le fichier en cours est abandonné proprement, rien de partiel n'est laissé).
 
@@ -63,7 +63,7 @@ Partout : choix des dossiers par les fenêtres natives du bureau (en français),
 - Copie (la source n'est jamais modifiée) ou déplacement (fichiers sans date → `Erreur_tri/`)
 - Un fichier déjà présent à l'identique est ignoré : relancer un tri ne crée pas de copies `_1`
 
-### F6 — Visages
+### F6 — Visages et animaux
 
 Tout se passe sur votre ordinateur : aucune photo ni aucun visage n'est envoyé en ligne.
 
@@ -72,11 +72,13 @@ Tout se passe sur votre ordinateur : aucune photo ni aucun visage n'est envoyé 
 - **Image de référence** (★) : les photos ajoutées plus tard sont comparées aux références et proposées (?) à la bonne personne ; **Valider** ou **Pas cette personne**
 - La photo s'affiche avec le nom de chaque personne sur son visage (vert : validé, orange : proposé)
 - Une photo renommée (F4) ou déplacée (F5) garde ses noms
+- **Personnes / Animaux** : les chats et les chiens (YOLOX) sont regroupés par individu (DINOv2) ; nommez-les (« Echo ») comme une personne, avec les mêmes boutons. Un nom désigne soit une personne, soit un animal
+- Les photos analysées avant l'arrivée des animaux sont relues une seule fois pour eux, sans toucher aux visages déjà nommés
 - Données dans `~/.local/share/casper-pictures-saver/faces.db` ; **Effacer toutes les données…** les supprime
 
 ### F7 — Albums
 
-- Cocher une ou plusieurs personnes : photos où elles figurent toutes, ou au moins l'une
+- Cocher des personnes, des animaux nommés ou une espèce (Chats, Chiens) : photos où ils figurent tous, ou au moins l'un
 - **Copier dans l'album** : copie (jamais de déplacement) dans le dossier choisi ; relancer ne crée pas de doublons
 
 ## Installation
@@ -123,7 +125,7 @@ venv/bin/python -m unittest discover tests
 - [ffmpeg](https://ffmpeg.org/) pour la conversion vidéo (F3) et la date des vidéos (F5) — `sudo pacman -S ffmpeg` ou `sudo apt install ffmpeg`
 - Depuis les sources : Python 3 récent (testé avec 3.14) et les paquets de `requirements.txt` (PySide6, Pillow, imagehash, pillow-heif, OpenCV)
 
-Modèles de visages inclus dans `models/` : [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (licence MIT) et [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (licence Apache 2.0).
+Modèles inclus dans `models/` : [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (licence MIT), [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface), [YOLOX](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_yolox) et [DINOv2 small](https://huggingface.co/onnx-community/dinov2-small) (licence Apache 2.0).
 
 ## Intégration bureau (KDE)
 

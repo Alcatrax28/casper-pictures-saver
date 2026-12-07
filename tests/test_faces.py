@@ -13,6 +13,8 @@ from core import faces as fc
 
 rng = np.random.default_rng(0)
 PEOPLE = {name: fc._unit(rng.normal(size=128)) for name in ("alice", "bob", "carol")}
+PETS = {name: fc._unit(rng.normal(size=384)) for name in ("echo", "casper", "rex")}
+SPECIES = {"echo": 'cat', "casper": 'cat', "rex": 'dog'}
 
 
 def face_of(name, seed):
@@ -25,7 +27,17 @@ def fake_detect(path):
     """Le nom du fichier dit qui est sur la photo : « alice-bob_3.jpg »."""
     stem, _, seed = path.stem.partition('_')
     return [((10 * i, 0, 50, 50), face_of(n, zlib.crc32(f'{path.name}{i}'.encode())), b'jpg')
-            for i, n in enumerate(stem.split('-'))]
+            for i, n in enumerate(stem.split('-')) if n in PEOPLE]
+
+
+def fake_animals(path):
+    """Idem pour les animaux : « alice-echo_3.jpg » contient Alice et Echo."""
+    out = []
+    for i, n in enumerate(path.stem.partition('_')[0].split('-')):
+        if n in PETS:
+            noise = np.random.default_rng(zlib.crc32(f'{path.name}{i}'.encode())).normal(scale=0.02, size=384)
+            out.append((SPECIES[n], (10 * i, 60, 80, 80), fc._unit(PETS[n] + noise), b'jpg'))
+    return out
 
 
 def group_of(conn, name):
@@ -56,7 +68,7 @@ class FacesTest(unittest.TestCase):
         return p
 
     def scan(self):
-        return fc.scan(self.lib, self.db, detect_fn=fake_detect)
+        return fc.scan(self.lib, self.db, detect_fn=fake_detect, animal_fn=fake_animals)
 
     def conn(self):
         c = fc.connect(self.db)
@@ -96,7 +108,7 @@ class FacesTest(unittest.TestCase):
         (self.lib / "carol_6.jpg").rename(self.lib / "2024" / "IMG_renomme.jpg")
         s = self.scan()
         self.assertEqual((s['analysed'], s['moved']), (0, 1))
-        self.assertEqual([p.name for p in fc.photos_with(c, [fc._person_id(c, "Carol")])],
+        self.assertEqual([p.name for p in fc.photos_with(c, [fc._person_id(c, "Carol", 'face')])],
                          ["IMG_renomme.jpg"])
 
     def test_vanished_photo_hidden_but_reference_kept(self):
@@ -156,6 +168,44 @@ class FacesTest(unittest.TestCase):
         b = fc.name_faces(c, group_of(c, "bob"), "Bob")
         self.assertEqual(fc.rename_person(c, b, "Alice"), a)
         self.assertEqual([row[1] for row in fc.people(c) if not row[5]], ["Alice"])
+
+    def test_pets_named_recognised_and_kept_apart(self):
+        for k, stem in enumerate(["echo_10", "echo_11", "alice-echo_12", "casper_13", "rex_14"]):
+            self.photo(stem, 10 + k)
+        s = self.scan()
+        self.assertEqual((s['faces'], s['animals']), (8, 5))
+        c = self.conn()
+        self.assertEqual(sorted(len(g) for g in fc.groups(c, 'animal')), [1, 1, 3])
+        echo = next(g for g in fc.groups(c, 'animal') if len(g) == 3)
+        pid = fc.name_faces(c, echo, "Echo")
+        self.assertEqual([r[1] for r in fc.people(c, 'animal')], ["Echo"])
+        self.assertNotIn("Echo", [r[1] for r in fc.people(c)])         # pas parmi les personnes
+
+        self.photo("echo_15", 15)
+        self.assertEqual(self.scan()['suggested'], 1)                  # Echo reconnue, pas Casper
+        self.assertEqual(len(fc.faces(c, person_id=pid)), 4)
+
+        with self.assertRaises(ValueError):                            # un nom = une personne OU un animal
+            fc.name_faces(c, group_of(c, "bob"), "Echo")
+
+        names = lambda ps: sorted(p.name for p in ps)
+        self.assertEqual(names(fc.photos_with(c, ['dog'])), ["rex_14.jpg"])
+        self.assertEqual(len(fc.photos_with(c, ['cat'])), 5)
+        alice = fc.name_faces(c, group_of(c, "alice"), "Alice")
+        self.assertEqual(names(fc.photos_with(c, [alice, pid])), ["alice-echo_12.jpg"])
+
+    def test_photos_analysed_before_animals_are_reread_once(self):
+        self.photo("carol-echo_7", 7)
+        self.scan()
+        c = self.conn()
+        carol = fc.name_faces(c, group_of(c, "carol"), "Carol")
+        c.execute("DELETE FROM faces WHERE kind <> 'face'")              # base d'avant les animaux
+        c.execute("UPDATE photos SET animals = 0")
+        c.commit()
+        s = self.scan()
+        self.assertEqual((s['analysed'], s['faces'], s['animals']), (0, 0, 1))
+        self.assertEqual(len(fc.faces(c, person_id=carol)), 2)         # noms intacts
+        self.assertEqual(self.scan()['animals'], 0)                    # une seule fois
 
     def test_delete_all(self):
         self.scan()

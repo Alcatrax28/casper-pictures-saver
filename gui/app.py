@@ -39,7 +39,7 @@ class MainWindow(QMainWindow):
             ("F3", "Convertir", ConvertPage()),
             ("F4", "Renommer", RenamePage()),
             ("F5", "Trier", SortPage()),
-            ("F6", "Visages", FacesPage()),
+            ("F6", "Visages et animaux", FacesPage()),
             ("F7", "Albums", AlbumPage()),
         ]
 

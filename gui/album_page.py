@@ -1,4 +1,4 @@
-"""F7 — Albums : photos où figurent les personnes choisies, copiées dans un dossier."""
+"""F7 — Albums : photos où figurent les personnes ou animaux choisis, copiées dans un dossier."""
 
 from pathlib import Path
 
@@ -18,16 +18,16 @@ class AlbumPage(QWidget):
         super().__init__()
         self.worker = None
 
-        self.people = CheckTree(["Personne", "Photos"])
+        self.people = CheckTree(["Étiquette", "Type", "Cadres"])
         self.people.itemChanged.connect(self._search)
-        self.every = QRadioButton("Toutes les personnes cochées sur la photo")
+        self.every = QRadioButton("Toutes les étiquettes cochées sur la photo")
         self.any = QRadioButton("Au moins une")
         self.every.setChecked(True)
         self.every.toggled.connect(self._search)
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
-        lv.addWidget(QLabel("Personnes (nommées dans F6 Visages) :"))
+        lv.addWidget(QLabel("Personnes et animaux (nommés dans F6), espèces :"))
         lv.addWidget(self.people, 1)
         lv.addWidget(self.every)
         lv.addWidget(self.any)
@@ -66,16 +66,20 @@ class AlbumPage(QWidget):
         checked = set(self.people.checked())
         conn = fc.connect()
         try:
-            rows = fc.people(conn)
+            rows = ([(r, "Personne") for r in fc.people(conn, 'face') if not r[5]]   # catégories :
+                    + [(r, "Animal") for r in fc.people(conn, 'animal')])          # pas d'album
+            species = [(kind, label, conn.execute("SELECT COUNT(*) FROM faces WHERE kind = ? "
+                                                  "AND ignored = 0", (kind,)).fetchone()[0])
+                       for kind, label in fc.SPECIES.items()]
         finally:
             conn.close()
         self.people.blockSignals(True)
         self.people.clear()
-        for pid, name, ok, todo, _, is_cat in rows:
-            if is_cat:
-                continue   # inconnus : pas de sens pour un album
-            it = self.people.add([name, str(ok + todo)], pid)
-            it.setCheckState(0, Qt.Checked if pid in checked else Qt.Unchecked)
+        entries = [((name, kind, str(ok + todo)), pid) for (pid, name, ok, todo, *_), kind in rows]
+        entries += [((label, "Espèce", str(n)), kind) for kind, label, n in species if n]
+        for texts, tag in entries:
+            it = self.people.add(list(texts), tag)
+            it.setCheckState(0, Qt.Checked if tag in checked else Qt.Unchecked)
         self.people.blockSignals(False)
         self._search()
 
@@ -96,9 +100,9 @@ class AlbumPage(QWidget):
     def _update_summary(self, *_):
         n, total = len(self.photos.checked()), self.photos.topLevelItemCount()
         if not self.people.topLevelItemCount():
-            self.summary.setText("Aucune personne nommée : commencez par F6 Visages.")
+            self.summary.setText("Aucune personne ni aucun animal : commencez par F6.")
         elif not self.people.checked():
-            self.summary.setText("Cochez une ou plusieurs personnes.")
+            self.summary.setText("Cochez une ou plusieurs étiquettes.")
         else:
             self.summary.setText(f"{n} photo(s) cochée(s) sur {total}. Les photos sont copiées : "
                                  "les originaux ne bougent pas.")

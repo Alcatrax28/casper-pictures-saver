@@ -1,17 +1,24 @@
 """
-Reconnaissance de visages, entièrement locale, sans interface.
+Reconnaissance de visages et d'animaux, entièrement locale, sans interface.
 
   YuNet (OpenCV) trouve les visages, SFace en tire une empreinte de 128 nombres :
   deux visages de la même personne ont des empreintes proches (cosinus élevé).
+  YOLOX trouve les chats et les chiens, DINOv2 en tire une empreinte de 384 nombres.
+  Les deux « espaces » (visages, animaux) ne se comparent jamais entre eux : une
+  personne n'a que des visages, un animal nommé que des chats ou des chiens.
 
 Une photo renommée (F4) ou déplacée (F5) est retrouvée à sa taille et sa date de
 modification : ses visages, noms et références la suivent. Une photo disparue est
 marquée absente, pas effacée : elle peut réapparaître ailleurs.
 
 Base SQLite locale (jamais envoyée nulle part) :
-  photos (path, size, mtime, missing)              — pour ne ré-analyser que le nouveau
-  faces  (photo, cadre, empreinte, vignette, person_id, confirmed, ignored, is_ref)
-  people (name, is_category)
+  photos (path, size, mtime, missing, animals)     — pour ne ré-analyser que le nouveau
+  faces  (photo, kind, cadre, empreinte, vignette, person_id, confirmed, ignored, is_ref)
+  people (name, is_category, kind)
+
+kind d'un cadre : 'face', 'cat' ou 'dog' ; kind d'un nom : 'face' (personne) ou
+'animal'. photos.animals = 0 : photo analysée avant l'arrivée des animaux, relue
+une seule fois pour eux (ses visages et leurs noms ne sont pas touchés).
 
 Deux catégories toujours présentes, « Arrière-plan » et « Secondaires », rangent
 les inconnus. Pour une personne, seules ses images de référence servent à
@@ -45,6 +52,8 @@ DB_PATH = (Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share'
 MODELS = Path(__file__).resolve().parent.parent / 'models'
 DETECTOR = MODELS / 'face_detection_yunet_2026may.onnx'
 RECOGNIZER = MODELS / 'face_recognition_sface_2021dec_int8.onnx'
+ANIMAL_DETECTOR = MODELS / 'object_detection_yolox_2022nov.onnx'   # l'int8 rend des zéros sous OpenCV 5.1
+ANIMAL_RECOGNIZER = MODELS / 'dinov2_small_int8.onnx'
 
 IMAGE_EXT = {'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.bmp', '.tif', '.tiff'}
 # Seuil SFace recommandé : 0,363. Un peu plus strict ici : on compare des milliers
@@ -54,6 +63,13 @@ MIN_SCORE = 0.85        # confiance minimale du détecteur
 MIN_FACE = 32           # côté minimal (px, image d'analyse) : en dessous, empreinte peu fiable
 THUMB = 96
 CATEGORIES = ("Arrière-plan", "Secondaires")
+ANIMALS = {15: 'cat', 16: 'dog'}            # classes COCO de YOLOX
+SPECIES = {'cat': "Chats", 'dog': "Chiens"}
+MIN_ANIMAL_SCORE = 0.45
+MIN_ANIMAL = 48
+MATCH_ANIMAL = 0.55     # DINOv2 : à 0,55 un groupe = un animal sur ~600 photos réelles de chats et chiens
+# Condition SQL sur le cadre f selon l'espace
+_SPACE = {'face': "f.kind = 'face'", 'animal': "f.kind <> 'face'"}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL,
@@ -86,8 +102,12 @@ def connect(db=None):
     conn.execute('PRAGMA foreign_keys = ON')
     conn.execute('PRAGMA journal_mode = WAL')
     conn.executescript(_SCHEMA)
-    if 'is_category' not in [c[1] for c in conn.execute("PRAGMA table_info(people)")]:
-        conn.execute("ALTER TABLE people ADD COLUMN is_category INTEGER NOT NULL DEFAULT 0")
+    for table, col, sql in (("people", "is_category", "INTEGER NOT NULL DEFAULT 0"),
+                            ("people", "kind", "TEXT NOT NULL DEFAULT 'face'"),
+                            ("faces", "kind", "TEXT NOT NULL DEFAULT 'face'"),
+                            ("photos", "animals", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in [c[1] for c in conn.execute(f"PRAGMA table_info({table})")]:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {sql}")
     for name in CATEGORIES:
         conn.execute("INSERT OR IGNORE INTO people (name) VALUES (?)", (name,))
     conn.execute(f"UPDATE people SET is_category = 1 WHERE name IN ({','.join('?' * len(CATEGORIES))})",
@@ -116,7 +136,7 @@ def _unit(v):
 
 
 def _matrix(blobs):
-    return np.stack([_vec(b) for b in blobs]) if blobs else np.zeros((0, 128), np.float32)
+    return np.stack([_vec(b) for b in blobs])
 
 
 # ─── Détection (OpenCV, chargé seulement à l'analyse) ────────────────────────
@@ -132,6 +152,29 @@ def _models():
     return _local.det, _local.rec
 
 
+def _animal_models():
+    if not hasattr(_local, 'yolo'):
+        _local.yolo = cv2.dnn.readNet(str(ANIMAL_DETECTOR))
+        _local.dino = cv2.dnn.readNet(str(ANIMAL_RECOGNIZER))
+    return _local.yolo, _local.dino
+
+
+def _yolox_grid(size=640):
+    """Position et pas de chaque case de sortie de YOLOX (8400 pour 640 px)."""
+    grids, strides = [], []
+    for st in (8, 16, 32):
+        n = size // st
+        xv, yv = np.meshgrid(np.arange(n), np.arange(n))
+        grids.append(np.stack((xv, yv), 2).reshape(-1, 2))
+        strides.append(np.full((n * n, 1), st))
+    return np.concatenate(grids).astype(np.float32), np.concatenate(strides).astype(np.float32)
+
+
+_GRID, _STRIDE = _yolox_grid()
+_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+_STD = np.array([0.229, 0.224, 0.225], np.float32)
+
+
 def _iou(a, b):
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
@@ -141,24 +184,62 @@ def _iou(a, b):
     return inter / (aw * ah + bw * bh - inter) if inter else 0.0
 
 
-def detect(path):
-    """
-    [(cadre (x, y, w, h) dans la photo redressée, en pixels réels ; empreinte ; vignette JPEG)].
-    YuNet ne voit bien que les visages de ~10 à 300 px : deux passes, l'une sur
-    une grande image (visages lointains), l'autre sur une petite (gros plans).
-    """
+def _open(path):
+    """(photo redressée en RGB réduite à ~1600 px, facteur vers les pixels réels)."""
     from PIL import Image, ImageOps
     try:
         from pillow_heif import register_heif_opener
         register_heif_opener()
     except ImportError:
         pass
-    det, rec = _models()
     with Image.open(path) as im:
         full_w = im.size[0]
         im.draft('RGB', (1600, 1600))            # JPEG : décodage directement réduit
         zoom = full_w / im.size[0]               # cadres rendus à l'échelle de la vraie photo
-        im = ImageOps.exif_transpose(im).convert('RGB')
+        return ImageOps.exif_transpose(im).convert('RGB'), zoom
+
+
+def detect_animals(path):
+    """[(kind 'cat' | 'dog', cadre en pixels réels, empreinte DINOv2, vignette JPEG)]."""
+    yolo, dino = _animal_models()
+    im, zoom = _open(path)
+    rgb = np.asarray(im)
+    H, W = rgb.shape[:2]
+    r = min(640 / H, 640 / W)
+    pad = np.full((640, 640, 3), 114, np.uint8)   # image posée en haut à gauche, comme à l'entraînement
+    pad[:round(H * r), :round(W * r)] = cv2.resize(rgb, (round(W * r), round(H * r)),
+                                                   interpolation=cv2.INTER_AREA)
+    yolo.setInput(pad.transpose(2, 0, 1)[None].astype(np.float32))
+    d = yolo.forward()[0]
+    scores = d[:, 4:5] * d[:, 5:]
+    cls, best = scores.argmax(1), scores.max(1)
+    keep = np.isin(cls, list(ANIMALS)) & (best >= MIN_ANIMAL_SCORE)
+    xy = (d[keep, :2] + _GRID[keep]) * _STRIDE[keep]
+    wh = np.exp(d[keep, 2:4]) * _STRIDE[keep]
+    boxes, cls, best = np.concatenate([xy - wh / 2, wh], 1) / r, cls[keep], best[keep]
+    found = []
+    for i in np.array(cv2.dnn.NMSBoxes(boxes.tolist(), best.tolist(), MIN_ANIMAL_SCORE, 0.5)).ravel():
+        x0, y0, w, h = boxes[i]
+        x0, y0 = max(0, int(x0)), max(0, int(y0))
+        x1, y1 = min(W, int(x0 + w)), min(H, int(y0 + h))
+        if min(x1 - x0, y1 - y0) < MIN_ANIMAL:
+            continue
+        crop = cv2.resize(rgb[y0:y1, x0:x1], (224, 224), interpolation=cv2.INTER_AREA)
+        dino.setInput(((crop.astype(np.float32) / 255 - _MEAN) / _STD).transpose(2, 0, 1)[None])
+        feat = _unit(dino.forward()[0, 0])        # jeton CLS : résumé de toute l'image
+        box = tuple(int(round(v * zoom)) for v in (x0, y0, x1 - x0, y1 - y0))
+        found.append((ANIMALS[int(cls[i])], box, feat, _thumb(im, x0, y0, x1 - x0, y1 - y0, 0.05)))
+    return found
+
+
+def detect(path):
+    """
+    [(cadre (x, y, w, h) dans la photo redressée, en pixels réels ; empreinte ; vignette JPEG)].
+    YuNet ne voit bien que les visages de ~10 à 300 px : deux passes, l'une sur
+    une grande image (visages lointains), l'autre sur une petite (gros plans).
+    """
+    det, rec = _models()
+    im, zoom = _open(path)
     W, H = im.size
     found = []
     for side in (1280, 400):
@@ -179,8 +260,8 @@ def detect(path):
     return found
 
 
-def _thumb(img, x, y, w, h):
-    m = 0.25 * max(w, h)
+def _thumb(img, x, y, w, h, margin=0.25):
+    m = margin * max(w, h)
     crop = img.crop((max(0, x - m), max(0, y - m), x + w + m, y + h + m))
     crop.thumbnail((THUMB, THUMB))
     buf = io.BytesIO()
@@ -206,25 +287,27 @@ def _relink(conn, path, st):
     return None
 
 
-def scan(folder, db=None, detect_fn=None, progress=_noop, cancelled=_noop):
+def scan(folder, db=None, detect_fn=None, animal_fn=None, progress=_noop, cancelled=_noop):
     """
     Analyse les photos nouvelles ou modifiées de folder (récursif), marque absentes
-    celles qui ont disparu, puis propose les nouveaux visages aux personnes connues.
-    Retourne {'photos', 'analysed', 'moved', 'faces', 'suggested', 'errors', 'cancelled'}.
+    celles qui ont disparu, relit pour les animaux celles analysées avant eux, puis
+    propose les nouveaux visages et animaux aux noms connus.
+    Retourne {'photos', 'analysed', 'moved', 'faces', 'animals', 'suggested', 'errors', 'cancelled'}.
     """
     detect_fn = detect_fn or detect
+    animal_fn = animal_fn or detect_animals
     folder = Path(folder).resolve()
     conn = connect(db)
-    stats = {'photos': 0, 'analysed': 0, 'moved': 0, 'faces': 0, 'suggested': 0,
+    stats = {'photos': 0, 'analysed': 0, 'moved': 0, 'faces': 0, 'animals': 0, 'suggested': 0,
              'errors': [], 'cancelled': False}
     try:
         progress("Recherche des photos…", 0, 0, str(folder))
         files = list_images(folder)
         stats['photos'] = len(files)
         # Préfixe « dossier/ » : chr(ord('/') + 1) borne la plage des chemins dessous.
+        under = (str(folder) + os.sep, str(folder) + chr(ord(os.sep) + 1))
         known = {row[0]: row[1:] for row in conn.execute(
-            "SELECT path, size, mtime, id FROM photos WHERE path >= ? AND path < ?",
-            (str(folder) + os.sep, str(folder) + chr(ord(os.sep) + 1)))}
+            "SELECT path, size, mtime, id FROM photos WHERE path >= ? AND path < ?", under)}
         todo, relinked = [], set()
         for p in files:
             try:
@@ -238,36 +321,47 @@ def scan(folder, db=None, detect_fn=None, progress=_noop, cancelled=_noop):
                 relinked.add(pid)
                 stats['moved'] += 1
             else:
-                todo.append((p, st))
+                todo.append((p, st, None))
         conn.executemany("UPDATE photos SET missing = 1 WHERE id = ?",
                          [(v[2],) for v in known.values() if v[2] not in relinked])
+        # Photos connues (en place ou retrouvées) pas encore relues pour les animaux
+        todo += [(Path(path), None, pid) for pid, path in conn.execute(
+            "SELECT id, path FROM photos WHERE animals = 0 AND missing = 0 AND path >= ? AND path < ?",
+            under)]
         conn.commit()
 
         def work(item):
+            p, _, pid = item
             try:
-                return item, detect_fn(item[0]), None
+                return item, [] if pid else detect_fn(p), animal_fn(p), None
             except Exception as e:   # image illisible : on note et on continue
-                return item, [], str(e) or type(e).__name__
+                return item, [], [], str(e) or type(e).__name__
 
         # Pillow et OpenCV libèrent le GIL : décodage et réseau de neurones en parallèle.
         with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
-            for i, ((p, st), found, err) in enumerate(pool.map(work, todo)):
+            for i, ((p, st, pid), found, animals, err) in enumerate(pool.map(work, todo)):
                 if cancelled():
                     pool.shutdown(cancel_futures=True)
                     stats['cancelled'] = True
                     break
-                progress("Recherche des visages…", i, len(todo), p.name)
+                progress("Recherche des visages et des animaux…", i, len(todo), p.name)
                 if err:
                     stats['errors'].append((p, err))
                     continue
-                conn.execute("DELETE FROM photos WHERE path = ?", (str(p),))   # version modifiée
-                pid = conn.execute("INSERT INTO photos (path, size, mtime) VALUES (?, ?, ?)",
-                                   (str(p), st.st_size, st.st_mtime)).lastrowid
+                if pid:
+                    conn.execute("UPDATE photos SET animals = 1 WHERE id = ?", (pid,))
+                else:
+                    conn.execute("DELETE FROM photos WHERE path = ?", (str(p),))   # version modifiée
+                    pid = conn.execute("INSERT INTO photos (path, size, mtime, animals) VALUES (?, ?, ?, 1)",
+                                       (str(p), st.st_size, st.st_mtime)).lastrowid
+                    stats['analysed'] += 1
                 conn.executemany(
-                    "INSERT INTO faces (photo_id, x, y, w, h, embedding, thumb) VALUES (?,?,?,?,?,?,?)",
-                    [(pid, *box, feat.astype(np.float32).tobytes(), thumb) for box, feat, thumb in found])
-                stats['analysed'] += 1
+                    "INSERT INTO faces (photo_id, kind, x, y, w, h, embedding, thumb) VALUES (?,?,?,?,?,?,?,?)",
+                    [(pid, 'face', *box, feat.astype(np.float32).tobytes(), thumb) for box, feat, thumb in found]
+                    + [(pid, kind, *box, feat.astype(np.float32).tobytes(), thumb)
+                       for kind, box, feat, thumb in animals])
                 stats['faces'] += len(found)
+                stats['animals'] += len(animals)
                 if i % 50 == 0:
                     conn.commit()   # une coupure ne fait pas tout perdre
         conn.commit()
@@ -286,38 +380,42 @@ def suggest(conn):
     Références : images de référence des personnes, tous les visages validés des catégories.
     Retourne le nombre de visages proposés.
     """
-    refs = conn.execute("SELECT f.person_id, f.embedding FROM faces f "
-                        "JOIN people p ON p.id = f.person_id "
-                        "WHERE f.is_ref = 1 OR (p.is_category = 1 AND f.confirmed = 1)").fetchall()
-    if not refs:
-        return 0
-    ref_people = np.array([r[0] for r in refs])
-    R = _matrix([r[1] for r in refs])
-    rows = conn.execute("SELECT id, embedding FROM faces WHERE person_id IS NULL "
-                        "AND confirmed = 0 AND ignored = 0").fetchall()
     updates = []
-    for start in range(0, len(rows), 2000):
-        chunk = rows[start:start + 2000]
-        sims = _matrix([r[1] for r in chunk]) @ R.T
-        best = sims.argmax(axis=1)
-        for (fid, _), j, s in zip(chunk, best, sims[np.arange(len(chunk)), best]):
-            if s >= MATCH:
-                updates.append((int(ref_people[j]), fid))
+    for space, match in (('face', MATCH), ('animal', MATCH_ANIMAL)):
+        refs = conn.execute(f"SELECT f.person_id, f.embedding FROM faces f "
+                            f"JOIN people p ON p.id = f.person_id WHERE {_SPACE[space]} "
+                            f"AND (f.is_ref = 1 OR (p.is_category = 1 AND f.confirmed = 1))").fetchall()
+        if not refs:
+            continue
+        ref_people = np.array([r[0] for r in refs])
+        R = _matrix([r[1] for r in refs])
+        rows = conn.execute(f"SELECT f.id, f.embedding FROM faces f WHERE {_SPACE[space]} AND "
+                            "f.person_id IS NULL AND f.confirmed = 0 AND f.ignored = 0").fetchall()
+        for start in range(0, len(rows), 2000):
+            chunk = rows[start:start + 2000]
+            sims = _matrix([r[1] for r in chunk]) @ R.T
+            best = sims.argmax(axis=1)
+            for (fid, _), j, s in zip(chunk, best, sims[np.arange(len(chunk)), best]):
+                if s >= match:
+                    updates.append((int(ref_people[j]), fid))
     conn.executemany("UPDATE faces SET person_id = ? WHERE id = ?", updates)
     conn.commit()
     return len(updates)
 
 
-def groups(conn):
+def groups(conn, space='face'):
     """
-    Visages inconnus regroupés par ressemblance, du plus grand groupe au plus petit.
+    Visages (ou animaux) inconnus regroupés par ressemblance, du plus grand groupe au plus petit.
     Chaque visage rejoint le groupe dont la moyenne lui ressemble le plus (et non
     son plus proche voisin : pas d'effet de chaîne qui fusionnerait deux personnes).
     """
-    rows = conn.execute("SELECT f.id, f.embedding FROM faces f JOIN photos ph ON ph.id = f.photo_id "
-                        "WHERE f.person_id IS NULL AND f.ignored = 0 AND ph.missing = 0 "
-                        "ORDER BY f.id").fetchall()
-    sums = np.zeros((len(rows), 128), np.float32)
+    rows = conn.execute(f"SELECT f.id, f.embedding FROM faces f JOIN photos ph ON ph.id = f.photo_id "
+                        f"WHERE {_SPACE[space]} AND f.person_id IS NULL AND f.ignored = 0 "
+                        "AND ph.missing = 0 ORDER BY f.id").fetchall()
+    if not rows:
+        return []
+    match = MATCH if space == 'face' else MATCH_ANIMAL
+    sums = np.zeros((len(rows), len(_vec(rows[0][1]))), np.float32)
     centres = np.zeros_like(sums)      # moyennes normalisées des groupes
     members, k = [], 0
     for fid, blob in rows:
@@ -325,7 +423,7 @@ def groups(conn):
         if k:
             sims = centres[:k] @ v
             j = int(sims.argmax())
-            if sims[j] >= MATCH:
+            if sims[j] >= match:
                 members[j].append(fid)
                 sums[j] += v
                 centres[j] = _unit(sums[j])
@@ -336,12 +434,22 @@ def groups(conn):
     return sorted(members, key=len, reverse=True)
 
 
-def _person_id(conn, name):
+def _person_id(conn, name, space):
+    """Id du nom (créé au besoin) ; refuse de mêler une personne et un animal."""
     name = name.strip()
     if not name:
         raise ValueError("Nom vide.")
-    conn.execute("INSERT OR IGNORE INTO people (name) VALUES (?)", (name,))
-    return conn.execute("SELECT id FROM people WHERE name = ?", (name,)).fetchone()[0]
+    conn.execute("INSERT OR IGNORE INTO people (name, kind) VALUES (?, ?)", (name, space))
+    pid, kind = conn.execute("SELECT id, kind FROM people WHERE name = ?", (name,)).fetchone()
+    if kind != space:
+        raise ValueError(f"« {name} » est déjà " + ("une personne." if kind == 'face' else "un animal."))
+    return pid
+
+
+def _space_of(conn, face_ids):
+    kinds = {k for (k,) in conn.execute(
+        f"SELECT DISTINCT kind FROM faces WHERE id IN ({','.join('?' * len(face_ids))})", face_ids)}
+    return 'face' if kinds <= {'face'} else 'animal'
 
 
 def name_faces(conn, face_ids, name):
@@ -349,7 +457,7 @@ def name_faces(conn, face_ids, name):
     Attribue ces visages à name (créée au besoin) et les valide. Si la personne
     n'a pas encore d'image de référence, le visage le plus typique du lot le devient.
     """
-    pid = _person_id(conn, name)
+    pid = _person_id(conn, name, _space_of(conn, face_ids))
     q = ','.join('?' * len(face_ids))
     conn.execute(f"UPDATE faces SET person_id = ?, confirmed = 1, ignored = 0 WHERE id IN ({q})",
                  (pid, *face_ids))
@@ -393,7 +501,8 @@ def set_reference(conn, face_id, on=True):
 
 def rename_person(conn, person_id, new_name):
     """Renomme ; si le nom existe déjà, fusionne les deux personnes."""
-    target = _person_id(conn, new_name)
+    space = conn.execute("SELECT kind FROM people WHERE id = ?", (person_id,)).fetchone()[0]
+    target = _person_id(conn, new_name, space)
     if target != person_id:
         conn.execute("UPDATE faces SET person_id = ? WHERE person_id = ?", (target, person_id))
         conn.execute("DELETE FROM people WHERE id = ?", (person_id,))
@@ -411,10 +520,10 @@ def delete_person(conn, person_id):
 
 # ─── Lecture pour l'interface ────────────────────────────────────────────────
 
-def people(conn):
+def people(conn, space='face'):
     """
     [(id, nom, nb visages validés, nb proposés, vignette ou None, catégorie ?)] :
-    les personnes par nom, puis les catégories.
+    les personnes (ou animaux, space='animal') par nom, puis les catégories.
     """
     return conn.execute("""
         SELECT p.id, p.name,
@@ -423,8 +532,8 @@ def people(conn):
                (SELECT thumb FROM faces WHERE person_id = p.id ORDER BY is_ref DESC, confirmed DESC LIMIT 1),
                p.is_category
         FROM people p LEFT JOIN faces f ON f.person_id = p.id
-        LEFT JOIN photos ph ON ph.id = f.photo_id
-        GROUP BY p.id ORDER BY p.is_category, p.name COLLATE NOCASE""").fetchall()
+        LEFT JOIN photos ph ON ph.id = f.photo_id WHERE p.kind = ?
+        GROUP BY p.id ORDER BY p.is_category, p.name COLLATE NOCASE""", (space,)).fetchall()
 
 
 def faces(conn, face_ids=None, person_id=None):
@@ -447,17 +556,19 @@ def photo_faces(conn, path):
         WHERE ph.path = ? AND f.ignored = 0""", (str(path),)).fetchall()
 
 
-def photos_with(conn, person_ids, every=True):
+def photos_with(conn, tags, every=True):
     """
-    Chemins des photos où figurent les personnes choisies : toutes (every) ou au
-    moins une. Les propositions non validées comptent : elles s'affichent pour revue.
+    Chemins des photos où figurent les étiquettes choisies : toutes (every) ou au
+    moins une. Étiquette : id d'une personne ou d'un animal, ou espèce 'cat' / 'dog'.
+    Les propositions non validées comptent : elles s'affichent pour revue.
     """
-    if not person_ids:
+    sets = []
+    for tag in dict.fromkeys(tags):
+        cond = "f.kind = ?" if isinstance(tag, str) else "f.person_id = ?"
+        sets.append({r[0] for r in conn.execute(
+            f"SELECT f.photo_id FROM faces f WHERE {cond} AND f.ignored = 0", (tag,))})
+    if not sets:
         return []
-    q = ','.join('?' * len(person_ids))
-    having = f"HAVING COUNT(DISTINCT f.person_id) = {len(set(person_ids))}" if every else ""
-    rows = conn.execute(f"""
-        SELECT ph.path FROM photos ph JOIN faces f ON f.photo_id = ph.id
-        WHERE f.person_id IN ({q}) AND ph.missing = 0 GROUP BY ph.id {having} ORDER BY ph.path""",
-                        tuple(person_ids)).fetchall()
-    return [Path(r[0]) for r in rows]
+    ids = set.intersection(*sets) if every else set.union(*sets)
+    present = dict(conn.execute("SELECT id, path FROM photos WHERE missing = 0"))
+    return sorted(Path(present[i]) for i in ids if i in present)

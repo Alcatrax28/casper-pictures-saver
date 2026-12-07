@@ -1,4 +1,4 @@
-"""F6 — Visages : analyse, regroupement, noms, images de référence (logique : core/faces.py)."""
+"""F6 — Visages et animaux : analyse, regroupement, noms, images de référence (logique : core/faces.py)."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListView, QListWidget, QListWidgetItem, QMessageBox,
-                               QPushButton, QSplitter, QVBoxLayout, QWidget)
+                               QPushButton, QRadioButton, QSplitter, QVBoxLayout, QWidget)
 
 from core import faces as fc
 
@@ -27,6 +27,7 @@ class FacesPage(QWidget):
         super().__init__()
         self.worker = None
         self.conn = None     # ouverte au premier affichage : rien n'est créé tant que F6 ne sert pas
+        self.space = 'face'  # 'face' : personnes, 'animal' : chats et chiens
 
         # ── Dossier ──
         self.folder = QLineEdit(str(Path.home() / 'Images'))
@@ -39,6 +40,14 @@ class FacesPage(QWidget):
         top.addWidget(browse)
         top.addWidget(self.scan_btn)
         self.progress = ProgressPanel()
+        self.people_radio = QRadioButton("Personnes")
+        self.animals_radio = QRadioButton("Animaux")
+        self.people_radio.setChecked(True)
+        self.animals_radio.toggled.connect(self._switch_space)
+        mode = QHBoxLayout()
+        mode.addWidget(self.people_radio)
+        mode.addWidget(self.animals_radio)
+        mode.addStretch()
 
         # ── Personnes et groupes ──
         self.groups = QListWidget()
@@ -91,7 +100,7 @@ class FacesPage(QWidget):
             self.cat_btns.append(b)
         self.confirm_btn = QPushButton("Valider", clicked=self._confirm)
         self.confirm_btn.setToolTip("Confirme les propositions sélectionnées (ou toutes)")
-        self.reject_btn = QPushButton("Pas cette personne", clicked=self._reject)
+        self.reject_btn = QPushButton(clicked=self._reject)
         self.ignore_btn = QPushButton("Ignorer", clicked=self._ignore)
         self.ignore_btn.setToolTip("Masque les visages sélectionnés (inconnus, faux visages…)")
         self.ref_btn = QPushButton("Image de référence", clicked=self._toggle_ref)
@@ -105,13 +114,29 @@ class FacesPage(QWidget):
         act.addWidget(self.wipe_btn)
 
         self.summary = QLabel("Légende : ✔ validé · ? proposé · ★ image de référence")
+        self._set_texts()
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.progress)
+        lay.addLayout(mode)
         lay.addWidget(split, 1)
         lay.addLayout(act)
         lay.addWidget(self.summary)
         self._update_buttons()
+
+    def _set_texts(self):
+        animal = self.space == 'animal'
+        self.reject_btn.setText("Pas cet animal" if animal else "Pas cette personne")
+        self.name_btn.setToolTip("Attribue les " + ("animaux" if animal else "visages")
+                                 + " sélectionnés (ou tous ceux affichés) à un nom")
+        for b in self.cat_btns:
+            b.setVisible(not animal)    # catégories d'inconnus : personnes seulement
+
+    def _switch_space(self):
+        self.space = 'animal' if self.animals_radio.isChecked() else 'face'
+        self._set_texts()
+        if self.conn is not None:
+            self._refresh(keep=('none', None))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -133,15 +158,16 @@ class FacesPage(QWidget):
             return
         self.worker = Worker(fc.scan, folder)
         self.progress.run(self.worker, self._on_scanned,
-                          disable=(self.scan_btn, self.groups, self.grid, self.wipe_btn))
+                          disable=(self.scan_btn, self.groups, self.grid, self.wipe_btn,
+                                   self.people_radio, self.animals_radio))
 
     def _on_scanned(self, s):
         parts = [f"{s['photos']} photo(s)", f"{s['analysed']} analysée(s)",
-                 f"{s['faces']} visage(s) trouvé(s)"]
+                 f"{s['faces']} visage(s) et {s['animals']} animal(aux) trouvé(s)"]
         if s['moved']:
             parts.append(f"{s['moved']} renommée(s) ou déplacée(s), noms conservés")
         if s['suggested']:
-            parts.append(f"{s['suggested']} proposé(s) à des personnes connues")
+            parts.append(f"{s['suggested']} proposé(s) à des noms connus")
         if s['errors']:
             parts.append(f"{len(s['errors'])} illisible(s)")
         if s['cancelled']:
@@ -156,7 +182,7 @@ class FacesPage(QWidget):
         current = keep or (self.groups.currentItem().data(DATA) if self.groups.currentItem() else None)
         self.groups.blockSignals(True)
         self.groups.clear()
-        for pid, name, ok, todo, thumb, is_cat in fc.people(self.conn):
+        for pid, name, ok, todo, thumb, is_cat in fc.people(self.conn, self.space):
             label = f"{name}  ({ok}" + (f" + {todo} ?" if todo else "") + ")"
             it = QListWidgetItem(QIcon(_pixmap(thumb)) if thumb else QIcon(), label)
             it.setData(DATA, ('category' if is_cat else 'person', pid, name))
@@ -165,7 +191,7 @@ class FacesPage(QWidget):
                 font.setItalic(True)
                 it.setFont(font)
             self.groups.addItem(it)
-        for k, ids in enumerate(fc.groups(self.conn), 1):
+        for k, ids in enumerate(fc.groups(self.conn, self.space), 1):
             thumb = fc.faces(self.conn, face_ids=ids[:1])[0][1]
             it = QListWidgetItem(QIcon(_pixmap(thumb)), f"Inconnu {k}  ({len(ids)})")
             it.setData(DATA, ('group', tuple(ids), None))
@@ -256,19 +282,24 @@ class FacesPage(QWidget):
         return [it.data(DATA)[0] for it in items]
 
     def _ask_name(self, title, current=""):
-        names = [row[1] for row in fc.people(self.conn)]
+        names = [row[1] for row in fc.people(self.conn, self.space) if not row[5]]
         if current and current in names:
             names.remove(current)
             names.insert(0, current)
-        name, ok = QInputDialog.getItem(self, title, "Nom de la personne :", names or [""],
-                                        0, True)
+        label = "Nom de l'animal :" if self.space == 'animal' else "Nom de la personne :"
+        name, ok = QInputDialog.getItem(self, title, label, names or [""], 0, True)
         return name.strip() if ok and name.strip() else None
 
     def _name(self):
         ids = self._ids(all_if_none=True)
-        name = self._ask_name(f"Nommer {len(ids)} visage(s)")
+        name = self._ask_name(f"Nommer {len(ids)} " + ("animal(aux)" if self.space == 'animal'
+                                                       else "visage(s)"))
         if name:
-            pid = fc.name_faces(self.conn, ids, name)
+            try:
+                pid = fc.name_faces(self.conn, ids, name)
+            except ValueError as e:     # nom déjà pris par une personne (ou un animal)
+                QMessageBox.warning(self, "Nom déjà utilisé", str(e))
+                return
             self._refresh(keep=('person', pid))
 
     def _to_category(self, cat):
@@ -298,15 +329,18 @@ class FacesPage(QWidget):
         kind, pid, name = self._selection()
         new = self._ask_name(f"Renommer « {name} »", current=name)
         if new and new != name:
-            if new in [row[1] for row in fc.people(self.conn)] and QMessageBox.question(
-                    self, "Fusionner", f"« {new} » existe déjà : fusionner les deux personnes ?"
+            if new in [row[1] for row in fc.people(self.conn, self.space)] and QMessageBox.question(
+                    self, "Fusionner", f"« {new} » existe déjà : fusionner les deux ?"
             ) != QMessageBox.Yes:
                 return
-            self._refresh(keep=('person', fc.rename_person(self.conn, pid, new)))
+            try:
+                self._refresh(keep=('person', fc.rename_person(self.conn, pid, new)))
+            except ValueError as e:
+                QMessageBox.warning(self, "Nom déjà utilisé", str(e))
 
     def _forget(self):
         _, pid, name = self._selection()
-        if QMessageBox.question(self, "Oublier", f"Oublier « {name} » ? Ses visages "
+        if QMessageBox.question(self, "Oublier", f"Oublier « {name} » ? Ses cadres "
                                 "redeviennent inconnus (les photos ne sont pas touchées).") == QMessageBox.Yes:
             fc.delete_person(self.conn, pid)
             self._refresh()
@@ -314,7 +348,7 @@ class FacesPage(QWidget):
     def _wipe(self):
         if QMessageBox.question(
                 self, "Effacer les données de visages",
-                "Effacer définitivement tous les visages, noms et images de référence ?\n"
+                "Effacer définitivement tous les visages, animaux, noms et images de référence ?\n"
                 "Vos photos ne sont pas touchées, mais tout le travail d'identification "
                 "sera perdu.") != QMessageBox.Yes:
             return
