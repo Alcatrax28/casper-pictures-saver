@@ -1,6 +1,15 @@
 """Historique des versions : (version, "date  —  titre", lignes)."""
 
 ENTRIES = [
+    ("v2.0.1", "2026-12-07  —  Correctifs de sécurité", [
+        "[F4]  Renommage",
+        "      Correctif de sécurité : un faux journal d'annulation glissé dans un",
+        "      dossier (archive, dossier partagé) pouvait déplacer un fichier hors",
+        "      de ce dossier. Ces entrées sont désormais ignorées.",
+        "",
+        "[Application]  Mise à jour",
+        "      Une release sans empreinte SHA-256 n'est plus installée.",
+    ]),
     ("v2.0.0", "2026-12-06  —  Interface graphique", [
         "[Application]  Nouvelle interface graphique (Qt / PySide6)",
         "      Navigation à la souris, une page par module, touches F1 à F5 :",
