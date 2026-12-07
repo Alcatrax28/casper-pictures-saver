@@ -37,6 +37,16 @@ class ChangelogTest(unittest.TestCase):
         self.assertIn("début de phrase.", html)
 
 
+class InstallBinaryTest(unittest.TestCase):
+    def test_release_without_sha256_refused_before_download(self):
+        release = ("v9.9.9", "https://example.invalid/bin", 10, None)
+        with mock.patch.object(updater, '_fetch_release', lambda: release), \
+                mock.patch.object(updater.urllib.request, 'urlopen') as urlopen:
+            with self.assertRaisesRegex(updater.UpdateError, "SHA-256"):
+                updater.install_binary()
+        urlopen.assert_not_called()
+
+
 class UpdateBannerTest(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])

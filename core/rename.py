@@ -225,6 +225,13 @@ def undo(folder, progress=_noop, cancelled=_noop):
         progress("Restauration des noms…", i, len(log), rel_new)
         new_path = folder / rel_new
         old_path = new_path.parent / old_name
+        # Le journal vient du dossier : un faux journal (archive, dossier partagé)
+        # ne doit jamais faire sortir un fichier du dossier.
+        if not (isinstance(old_name, str) and _valid(old_name)
+                and new_path.resolve().is_relative_to(folder.resolve())):
+            del log[rel_new]
+            errors += 1
+            continue
         if not new_path.exists():
             del log[rel_new]   # fichier supprimé ou déplacé depuis : rien à restaurer
             errors += 1

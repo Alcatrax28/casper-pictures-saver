@@ -1,5 +1,6 @@
 """python -m unittest discover tests"""
 
+import json
 import re
 import tempfile
 import unittest
@@ -80,6 +81,22 @@ class RenameTest(unittest.TestCase):
         ok, err, _ = rn.undo(self.d)
         self.assertEqual((ok, err), (1, 1))
         self.assertFalse(rn.has_undo(self.d))                     # entrée orpheline retirée
+
+    def test_forged_undo_log_cannot_leave_folder(self):
+        folder, outside = self.d / "photos", self.d / "dehors"
+        folder.mkdir()
+        outside.mkdir()
+        (folder / "piege.jpg").write_text("x")
+        (outside / "cible.txt").write_text("y")
+        (folder / rn.UNDO_FILE).write_text(json.dumps({
+            "piege.jpg": "../dehors/autostart.desktop",            # ancien nom avec chemin
+            "../dehors/cible.txt": "renomme.txt",                  # fichier hors du dossier
+        }), encoding='utf-8')
+        ok, err, _ = rn.undo(folder)
+        self.assertEqual((ok, err), (0, 2))
+        self.assertEqual(sorted(p.name for p in outside.iterdir()), ["cible.txt"])
+        self.assertTrue((folder / "piege.jpg").exists())
+        self.assertFalse(rn.has_undo(folder))                     # faux journal effacé
 
     def test_apply_refuses_overwrite(self):
         self.touch("a.jpg")

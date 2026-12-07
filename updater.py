@@ -180,6 +180,8 @@ def install_binary(progress=None):
     en place n'est alors jamais modifié.
     """
     tag, url, size, sha = _fetch_release()
+    if not sha:   # sans empreinte, rien ne garantit que le fichier reçu est le bon
+        raise UpdateError("Empreinte SHA-256 absente de la release — mise à jour refusée.")
     exe = Path(sys.executable).resolve()
     tmp = exe.with_name(f".{exe.name}.update")
     h   = hashlib.sha256()
