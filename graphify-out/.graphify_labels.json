@@ -1,1 +1,13 @@
-{"0": "Fenêtre principale et page Télécharger", "1": "Dates et renommage", "2": "Pages Convertir, Renommer, Trier, Albums", "3": "Téléchargement Android (cœur)", "4": "Conversion (cœur)", "5": "Mises à jour", "6": "Tri par année et albums", "7": "Documentation et dépendances", "8": "Doublons", "9": "Visages : noms et tests", "10": "Montage KDE Connect", "11": "Page Visages", "12": "Point d'entrée", "13": "Changelog et tests de mise à jour", "14": "Icône", "15": "Paquet gui", "16": "Visages : détection et analyse", "17": "Visages : base de données", "18": "Visages : cadres sur la photo", "19": "Visages : liste des visages", "20": "Visages : rejet"}
+{
+  "1": "Dates et renommage",
+  "2": "Pages Convertir, Renommer, Trier, Albums",
+  "3": "Téléchargement Android (cœur)",
+  "4": "Conversion (cœur)",
+  "5": "Mises à jour",
+  "6": "Tri par année et albums",
+  "7": "Documentation et dépendances",
+  "8": "Doublons",
+  "13": "Changelog et tests de mise à jour",
+  "14": "Icône",
+  "15": "Paquet gui"
+}

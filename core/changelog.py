@@ -1,6 +1,17 @@
 """Historique des versions : (version, "date  —  titre", lignes)."""
 
 ENTRIES = [
+    ("v2.2.0", "2026-12-07  —  Animaux", [
+        "[F6]  Visages et animaux (toujours 100 % local)",
+        "      Les chats et les chiens sont détectés et regroupés par individu.",
+        "      Choix « Personnes / Animaux » : on nomme un animal (« Echo »)",
+        "      comme une personne, avec les mêmes boutons et images de référence.",
+        "      Les photos déjà analysées sont relues une seule fois pour les",
+        "      animaux, sans toucher aux visages déjà nommés.",
+        "",
+        "[F7]  Albums",
+        "      Personnes, animaux nommés et espèces (Chats, Chiens), combinables.",
+    ]),
     ("v2.1.1", "2026-12-07  —  Correctif", [
         "[F6]  Visages",
         "      Depuis les sources : OpenCV est désormais installé automatiquement",
