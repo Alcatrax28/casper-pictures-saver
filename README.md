@@ -13,6 +13,8 @@ Chaque module est une page de la fenêtre, accessible à la souris ou par sa tou
 | F3 | Convertir | Images (JPG/PNG/WebP) et vidéos (MP4/WebM), métadonnées conservées |
 | F4 | Renommer | 9 modes, aperçu en direct, annulation |
 | F5 | Trier | Classement des photos/vidéos par année, destinations séparées |
+| F6 | Visages | Reconnaissance des visages, 100 % locale : regroupement, noms, images de référence |
+| F7 | Albums | Copie des photos où figurent les personnes choisies dans un dossier |
 
 Partout : choix des dossiers par les fenêtres natives du bureau (en français), listes à cases à cocher, opérations longues en tâche de fond avec barre de progression (calculée sur les octets traités : une vidéo de 2 Go pèse son poids), chat animé et bouton **Annuler** (le fichier en cours est abandonné proprement, rien de partiel n'est laissé).
 
@@ -61,6 +63,22 @@ Partout : choix des dossiers par les fenêtres natives du bureau (en français),
 - Copie (la source n'est jamais modifiée) ou déplacement (fichiers sans date → `Erreur_tri/`)
 - Un fichier déjà présent à l'identique est ignoré : relancer un tri ne crée pas de copies `_1`
 
+### F6 — Visages
+
+Tout se passe sur votre ordinateur : aucune photo ni aucun visage n'est envoyé en ligne.
+
+- Détection (YuNet) et reconnaissance (SFace) par OpenCV ; seules les photos nouvelles ou modifiées sont analysées
+- Les visages inconnus sont regroupés par ressemblance : **Nommer…** un groupe crée la personne
+- **Image de référence** (★) : les photos ajoutées plus tard sont comparées aux références et proposées (?) à la bonne personne ; **Valider** ou **Pas cette personne**
+- La photo s'affiche avec le nom de chaque personne sur son visage (vert : validé, orange : proposé)
+- Une photo renommée (F4) ou déplacée (F5) garde ses noms
+- Données dans `~/.local/share/casper-pictures-saver/faces.db` ; **Effacer toutes les données…** les supprime
+
+### F7 — Albums
+
+- Cocher une ou plusieurs personnes : photos où elles figurent toutes, ou au moins l'une
+- **Copier dans l'album** : copie (jamais de déplacement) dans le dossier choisi ; relancer ne crée pas de doublons
+
 ## Installation
 
 ### Binaire précompilé (recommandé)
@@ -103,7 +121,9 @@ venv/bin/python -m unittest discover tests
 - Linux ; KDE Plasma 6 recommandé (F1, fenêtres de dialogue natives)
 - `kdeconnect-cli` et `qdbus6` installés, KDE Connect apparié sur le téléphone Android (F1)
 - [ffmpeg](https://ffmpeg.org/) pour la conversion vidéo (F3) et la date des vidéos (F5) — `sudo pacman -S ffmpeg` ou `sudo apt install ffmpeg`
-- Depuis les sources : Python 3 récent (testé avec 3.14) et les paquets de `requirements.txt` (PySide6, Pillow, imagehash, pillow-heif)
+- Depuis les sources : Python 3 récent (testé avec 3.14) et les paquets de `requirements.txt` (PySide6, Pillow, imagehash, pillow-heif, OpenCV)
+
+Modèles de visages inclus dans `models/` : [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (licence MIT) et [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (licence Apache 2.0).
 
 ## Intégration bureau (KDE)
 

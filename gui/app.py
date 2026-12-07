@@ -13,10 +13,12 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QHBoxLay
 import updater
 from version import APP_NAME, __version__
 
+from .album_page import AlbumPage
 from .backup_page import BackupPage
 from .changelog_page import ChangelogPage
 from .convert_page import ConvertPage
 from .duplicates_page import DuplicatesPage
+from .faces_page import FacesPage
 from .rename_page import RenamePage
 from .sort_page import SortPage
 from .update_banner import UpdateBanner
@@ -37,6 +39,8 @@ class MainWindow(QMainWindow):
             ("F3", "Convertir", ConvertPage()),
             ("F4", "Renommer", RenamePage()),
             ("F5", "Trier", SortPage()),
+            ("F6", "Visages", FacesPage()),
+            ("F7", "Albums", AlbumPage()),
         ]
 
         help_menu = self.menuBar().addMenu("&Aide")
@@ -48,7 +52,7 @@ class MainWindow(QMainWindow):
         for i, (key, label, page) in enumerate(pages):
             self.nav.addItem(QListWidgetItem(f"{key}   {label}"))
             self.stack.addWidget(page)
-            # Raccourcis F1…F5
+            # Raccourcis F1…F7
             QShortcut(QKeySequence(key), self, activated=lambda i=i: self.nav.setCurrentRow(i))
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)

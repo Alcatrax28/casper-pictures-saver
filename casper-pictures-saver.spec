@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('icon.png', '.')],
+    datas=[('icon.png', '.'), ('models', 'models')],   # modèles de visages (F6)
     # Imports invisibles pour PyInstaller : faits dans des fonctions (Pillow, imagehash,
     # pillow-heif) ou par importlib (gui.app, chargé ainsi par main.py).
     hiddenimports=['gui.app', 'PIL.Image', 'imagehash', 'pillow_heif'],
