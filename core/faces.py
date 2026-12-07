@@ -35,6 +35,11 @@ from pathlib import Path
 
 import numpy as np
 
+os.environ.setdefault('OPENCV_LOG_LEVEL', 'ERROR')   # avertissements internes sans intérêt
+# Importé dès le chargement, pas à la première analyse : s'il manque (mise à jour
+# depuis les sources), main.py le voit au démarrage et installe requirements.txt.
+import cv2  # noqa: E402
+
 DB_PATH = (Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share'))
            / 'casper-pictures-saver' / 'faces.db')
 MODELS = Path(__file__).resolve().parent.parent / 'models'
@@ -122,8 +127,6 @@ _local = threading.local()
 def _models():
     """Un détecteur et un reconnaisseur par fil : les objets OpenCV ne sont pas partageables."""
     if not hasattr(_local, 'det'):
-        os.environ.setdefault('OPENCV_LOG_LEVEL', 'ERROR')   # avertissements internes sans intérêt
-        import cv2
         _local.det = cv2.FaceDetectorYN.create(str(DETECTOR), '', (320, 320), MIN_SCORE, 0.3, 5000)
         _local.rec = cv2.FaceRecognizerSF.create(str(RECOGNIZER), '')
     return _local.det, _local.rec

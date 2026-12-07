@@ -1,6 +1,11 @@
 """Historique des versions : (version, "date  —  titre", lignes)."""
 
 ENTRIES = [
+    ("v2.1.1", "2026-12-07  —  Correctif", [
+        "[F6]  Visages",
+        "      Depuis les sources : OpenCV est désormais installé automatiquement",
+        "      au lancement après la mise à jour (l'analyse échouait sinon).",
+    ]),
     ("v2.1.0", "2026-12-07  —  Visages et albums", [
         "[F6]  Visages (reconnaissance 100 % locale, rien n'est envoyé en ligne)",
         "      Les visages des photos sont détectés et regroupés par ressemblance.",

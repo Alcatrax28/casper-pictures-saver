@@ -1,6 +1,8 @@
 """Lancement depuis les sources : dépendance manquante après un git pull."""
 
+import os
 import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -25,6 +27,14 @@ class LoadAppTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 main.load_app()
         self.assertIn("pip install -r", str(cm.exception.code))
+
+    def test_missing_opencv_detected_at_startup(self):
+        """OpenCV absent (mise à jour depuis la v2.0) : l'interface ne doit pas se charger."""
+        code = ("import sys; sys.modules['cv2'] = None\n"
+                "try:\n    import gui.app\nexcept ModuleNotFoundError as e:\n    print(e.name)")
+        out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                             cwd=main.REQUIREMENTS.parent, env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'})
+        self.assertEqual(out.stdout.strip(), 'cv2')
 
     def test_our_own_bug_not_hidden(self):
         with mock.patch.object(main.importlib, 'import_module', side_effect=_missing('core.nope')), \
