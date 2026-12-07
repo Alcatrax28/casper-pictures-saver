@@ -1,0 +1,8 @@
+# Propre à chaque machine : chemins locaux, cache, sauvegardes datées
+.graphify_python
+.graphify_root
+cache/
+20*/
+cost.json
+.graphify_build_state.json
+.graphify_labels.pending.json

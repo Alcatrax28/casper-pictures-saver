@@ -1,6 +1,20 @@
 """Historique des versions : (version, "date  —  titre", lignes)."""
 
 ENTRIES = [
+    ("v2.1.0", "2026-12-07  —  Visages et albums", [
+        "[F6]  Visages (reconnaissance 100 % locale, rien n'est envoyé en ligne)",
+        "      Les visages des photos sont détectés et regroupés par ressemblance.",
+        "      Nommer un groupe crée la personne ; ses images de référence servent",
+        "      à reconnaître les photos ajoutées plus tard, proposées à valider.",
+        "      La photo s'affiche avec le nom de chaque personne sur son visage.",
+        "      Catégories « Arrière-plan » et « Secondaires » pour les inconnus :",
+        "      un visage déjà rangé qui réapparaît y est proposé.",
+        "      Une photo renommée (F4) ou déplacée (F5) garde ses noms.",
+        "",
+        "[F7]  Albums",
+        "      Photos où figurent les personnes choisies (toutes ou au moins une),",
+        "      copiées dans un dossier ; relancer ne crée pas de doublons.",
+    ]),
     ("v2.0.1", "2026-12-07  —  Correctifs de sécurité", [
         "[F4]  Renommage",
         "      Correctif de sécurité : un faux journal d'annulation glissé dans un",
