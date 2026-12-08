@@ -70,6 +70,8 @@ Tout se passe sur votre ordinateur : aucune photo ni aucun visage n'est envoyé 
 - Détection (YuNet) et reconnaissance (SFace) par OpenCV ; seules les photos nouvelles ou modifiées sont analysées
 - Les visages inconnus sont regroupés par ressemblance : **Nommer…** un groupe crée la personne
 - **Image de référence** (★) : les photos ajoutées plus tard sont comparées aux références et proposées (?) à la bonne personne ; **Valider** ou **Pas cette personne**
+- **Chercher d'autres photos** : après avoir trié quelques visages d'une personne, tous ses visages validés (pas seulement ses références) servent à lui proposer les inconnus qui lui ressemblent
+- Nommer une partie d'un groupe laisse sur ce groupe : on enchaîne le tri. Les visages peuvent aussi être glissés de la grille sur une personne ou une catégorie
 - La photo s'affiche avec le nom de chaque personne sur son visage (vert : validé, orange : proposé)
 - Une photo renommée (F4) ou déplacée (F5) garde ses noms
 - **Personnes / Animaux** : les chats et les chiens (YOLOX) sont regroupés par individu (DINOv2) ; nommez-les (« Echo ») comme une personne, avec les mêmes boutons. Un nom désigne soit une personne, soit un animal

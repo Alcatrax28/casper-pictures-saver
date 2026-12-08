@@ -1,6 +1,15 @@
 """Historique des versions : (version, "date  —  titre", lignes)."""
 
 ENTRIES = [
+    ("v2.3.0", "2026-12-08  —  Tri des visages plus rapide", [
+        "[F6]  Visages et animaux",
+        "      « Chercher d'autres photos » : tous les visages validés d'une",
+        "      personne (pas seulement ses références) servent à lui proposer",
+        "      les inconnus qui lui ressemblent.",
+        "      Nommer une partie d'un groupe laisse sur ce groupe : on enchaîne",
+        "      le tri sans quitter la liste en cours.",
+        "      Glisser-déposer des visages de la grille sur une personne.",
+    ]),
     ("v2.2.0", "2026-12-07  —  Animaux", [
         "[F6]  Visages et animaux (toujours 100 % local)",
         "      Les chats et les chiens sont détectés et regroupés par individu.",

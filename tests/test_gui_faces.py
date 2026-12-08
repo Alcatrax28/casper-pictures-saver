@@ -51,9 +51,21 @@ class FacesPagesTest(unittest.TestCase):
         alice = tuple(group_of(page.conn, "alice"))
         page.groups.setCurrentRow(next(i for i in range(page.groups.count())
                                        if page.groups.item(i).data(DATA)[1] == alice))
+        page.grid.item(0).setSelected(True)                            # un seul visage du groupe
         with mock.patch.object(QInputDialog, 'getItem', lambda *a, **k: ("Alice", True)):
             page._name()
-        self.assertEqual(page.groups.currentItem().text(), "Alice  (3)")
+        self.assertEqual(page.groups.currentItem().data(DATA)[0], 'group')   # on reste sur le tri
+        self.assertEqual(page.grid.count(), 2)
+
+        row = lambda text: next(page.groups.item(i) for i in range(page.groups.count())
+                                if page.groups.item(i).text().startswith(text))
+        center = lambda it: page.groups.visualItemRect(it).center()
+        self.assertIs(page._drop_target(center(row("Alice"))), row("Alice"))
+        self.assertIsNone(page._drop_target(center(row("Inconnu"))))   # pas de dépôt sur un inconnu
+        page.grid.selectAll()
+        page._assign(page._ids(), "Alice")                             # ce que fait le dépôt
+        page.groups.setCurrentItem(row("Alice"))
+        self.assertEqual(row("Alice").text(), "Alice  (3)")
         self.assertEqual(page.grid.item(0).text()[:1], "★")            # référence choisie
 
         page.grid.setCurrentRow(0)                                     # photo + cadres nommés

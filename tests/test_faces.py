@@ -98,6 +98,17 @@ class FacesTest(unittest.TestCase):
         fc.reject_faces(c, [new_face])
         self.assertEqual(fc.suggest(c), 0)
 
+    def test_find_more_uses_every_confirmed_face(self):
+        self.scan()
+        c = self.conn()
+        pid = fc.name_faces(c, group_of(c, "alice"), "Alice")
+        c.execute("UPDATE faces SET is_ref = 0")                      # plus aucune référence
+        c.commit()
+        self.photo("alice_7", 7)
+        self.assertEqual(self.scan()['suggested'], 0)
+        self.assertEqual(fc.suggest(c, person_id=pid), 1)              # ses visages validés suffisent
+        self.assertEqual(fc.suggest(c, person_id=pid), 0)
+
     def test_renamed_or_moved_photo_keeps_names(self):
         self.scan()
         c = self.conn()

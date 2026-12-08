@@ -373,18 +373,24 @@ def scan(folder, db=None, detect_fn=None, animal_fn=None, progress=_noop, cancel
 
 # ─── Attribution aux personnes ───────────────────────────────────────────────
 
-def suggest(conn):
+def suggest(conn, person_id=None):
     """
     Propose chaque visage inconnu (jamais écarté) à la personne ou catégorie dont
     une référence lui ressemble le plus, si la ressemblance dépasse MATCH.
     Références : images de référence des personnes, tous les visages validés des catégories.
+    Avec person_id : tous les visages validés de cette personne servent de références
+    (« Chercher d'autres photos » après en avoir trié quelques-uns), pour elle seule.
     Retourne le nombre de visages proposés.
     """
     updates = []
     for space, match in (('face', MATCH), ('animal', MATCH_ANIMAL)):
-        refs = conn.execute(f"SELECT f.person_id, f.embedding FROM faces f "
-                            f"JOIN people p ON p.id = f.person_id WHERE {_SPACE[space]} "
-                            f"AND (f.is_ref = 1 OR (p.is_category = 1 AND f.confirmed = 1))").fetchall()
+        if person_id is None:
+            refs = conn.execute(f"SELECT f.person_id, f.embedding FROM faces f "
+                                f"JOIN people p ON p.id = f.person_id WHERE {_SPACE[space]} "
+                                f"AND (f.is_ref = 1 OR (p.is_category = 1 AND f.confirmed = 1))").fetchall()
+        else:
+            refs = conn.execute(f"SELECT f.person_id, f.embedding FROM faces f WHERE {_SPACE[space]} "
+                                "AND f.person_id = ? AND f.confirmed = 1", (person_id,)).fetchall()
         if not refs:
             continue
         ref_people = np.array([r[0] for r in refs])

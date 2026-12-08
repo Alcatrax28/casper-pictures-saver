@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QEvent, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListView, QListWidget, QListWidgetItem, QMessageBox,
@@ -52,10 +52,15 @@ class FacesPage(QWidget):
         # ── Personnes et groupes ──
         self.groups = QListWidget()
         self.groups.setIconSize(QSize(40, 40))
+        self.groups.setAcceptDrops(True)            # visages glissés depuis la grille
+        self.groups.viewport().installEventFilter(self)
         self.groups.currentItemChanged.connect(self._show_group)
         self.rename_btn = QPushButton("Renommer…", clicked=self._rename)
         self.forget_btn = QPushButton("Oublier", clicked=self._forget)
         self.forget_btn.setToolTip("Oublie la personne ; ses visages redeviennent inconnus")
+        self.more_btn = QPushButton("Chercher d'autres photos", clicked=self._find_more)
+        self.more_btn.setToolTip("Compare tous les visages validés de la personne (pas seulement\n"
+                                 "ses références) aux inconnus et propose ceux qui lui ressemblent")
         pbtn = QHBoxLayout()
         pbtn.addWidget(self.rename_btn)
         pbtn.addWidget(self.forget_btn)
@@ -64,6 +69,7 @@ class FacesPage(QWidget):
         lv.setContentsMargins(0, 0, 0, 0)
         lv.addWidget(self.groups, 1)
         lv.addLayout(pbtn)
+        lv.addWidget(self.more_btn)
 
         # ── Visages du groupe choisi ──
         self.grid = QListWidget()
@@ -73,6 +79,8 @@ class FacesPage(QWidget):
         self.grid.setMovement(QListView.Static)
         self.grid.setSpacing(4)
         self.grid.setSelectionMode(QListWidget.ExtendedSelection)
+        self.grid.setDragEnabled(True)
+        self.grid.setDragDropMode(QListWidget.DragOnly)
         self.grid.currentItemChanged.connect(self._show_photo)
         self.grid.itemSelectionChanged.connect(self._update_buttons)
         self.grid.itemDoubleClicked.connect(
@@ -138,6 +146,29 @@ class FacesPage(QWidget):
         if self.conn is not None:
             self._refresh(keep=('none', None))
 
+    def _drop_target(self, pos):
+        """Personne ou catégorie sous le curseur (pas un groupe d'inconnus), sinon None."""
+        it = self.groups.itemAt(pos)
+        return it if it and it.data(DATA)[0] in ('person', 'category') else None
+
+    def eventFilter(self, obj, event):
+        t = event.type()
+        if obj is self.groups.viewport() and t in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop):
+            if event.source() is not self.grid:
+                return False
+            target = self._drop_target(event.position().toPoint())
+            if t == QEvent.DragEnter:
+                event.acceptProposedAction()        # la cible se décide au survol
+            elif target is None or target is self.groups.currentItem():
+                event.ignore()
+            elif t == QEvent.DragMove:
+                event.acceptProposedAction()
+            else:
+                event.acceptProposedAction()
+                self._assign(self._ids(), target.data(DATA)[2])
+            return True
+        return super().eventFilter(obj, event)
+
     def showEvent(self, event):
         super().showEvent(event)
         if self.conn is None:
@@ -199,8 +230,11 @@ class FacesPage(QWidget):
             self.groups.addItem(it)
         self.groups.blockSignals(False)
         rows = [self.groups.item(i).data(DATA) for i in range(self.groups.count())]
-        # Ligne d'avant, sinon la première du même genre (groupe rangé → inconnu suivant)
-        row = next((i for i, d in enumerate(rows) if current and d[:2] == current[:2]),
+        # Ligne d'avant (pour un groupe : celui qui garde ses visages restants), sinon la
+        # première du même genre (groupe entièrement rangé → inconnu suivant)
+        same = (lambda d: d[0] == 'group' and set(d[1]) & set(current[1])) \
+            if current and current[0] == 'group' else (lambda d: current and d[:2] == current[:2])
+        row = next((i for i, d in enumerate(rows) if same(d)),
                    next((i for i, d in enumerate(rows) if current and d[0] == current[0]), 0))
         if self.groups.count():
             self.groups.setCurrentRow(row)
@@ -273,6 +307,7 @@ class FacesPage(QWidget):
         self.ref_btn.setEnabled(kind == 'person' and len(self.grid.selectedItems()) == 1)
         self.rename_btn.setEnabled(kind == 'person')
         self.forget_btn.setEnabled(kind == 'person')
+        self.more_btn.setEnabled(kind == 'person')
 
     # ── Actions ──────────────────────────────────────────────────────────────
 
@@ -295,16 +330,26 @@ class FacesPage(QWidget):
         name = self._ask_name(f"Nommer {len(ids)} " + ("animal(aux)" if self.space == 'animal'
                                                        else "visage(s)"))
         if name:
-            try:
-                pid = fc.name_faces(self.conn, ids, name)
-            except ValueError as e:     # nom déjà pris par une personne (ou un animal)
-                QMessageBox.warning(self, "Nom déjà utilisé", str(e))
-                return
-            self._refresh(keep=('person', pid))
+            self._assign(ids, name)
+
+    def _assign(self, ids, name):
+        """Attribue ids à name et reste sur la liste en cours : on enchaîne le tri."""
+        try:
+            fc.name_faces(self.conn, ids, name)
+        except ValueError as e:     # nom déjà pris par une personne (ou un animal)
+            QMessageBox.warning(self, "Nom déjà utilisé", str(e))
+            return
+        self._refresh()
+
+    def _find_more(self):
+        _, pid, name = self._selection()
+        n = fc.suggest(self.conn, person_id=pid)
+        self.summary.setText(f"{n} nouvelle(s) proposition(s) pour {name} : à valider ou écarter."
+                             if n else f"Aucune autre photo ne ressemble assez à {name}.")
+        self._refresh()
 
     def _to_category(self, cat):
-        fc.name_faces(self.conn, self._ids(all_if_none=True), cat)
-        self._refresh()   # reste sur la liste en cours : on enchaîne le tri des inconnus
+        self._assign(self._ids(all_if_none=True), cat)
 
     def _confirm(self):
         kind, pid, name = self._selection()
